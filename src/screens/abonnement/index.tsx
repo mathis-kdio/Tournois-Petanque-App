@@ -1,3 +1,4 @@
+import Avantages from '@/components/abonnement/Avantages';
 import TopBarBack from '@/components/topBar/TopBarBack';
 import { Button, ButtonIcon, ButtonText } from '@/components/ui/button';
 import { Divider } from '@/components/ui/divider';
@@ -8,9 +9,8 @@ import { VStack } from '@/components/ui/vstack';
 import { usePremium } from '@/services/purchases/premiumStore';
 import { restorePurchases } from '@/services/purchases/revenuecat';
 import { useRouter } from 'expo-router';
-import { Alert, Linking, Platform } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import Avantages from '@/components/abonnement/Avantages';
+import { Alert, Linking, Platform } from 'react-native';
 
 const openStoreSubscriptions = () => {
   if (Platform.OS === 'ios') {
@@ -44,7 +44,7 @@ const Abonnement = () => {
       <VStack className="flex-1 px-10 justify-between" space="xl">
         <Text className="text-typography-white text-md text-center">
           {isLoading
-            ? '…'
+            ? '...'
             : isPremium
               ? t('abonnement_premium_actif')
               : t('aucun_abonnement')}
