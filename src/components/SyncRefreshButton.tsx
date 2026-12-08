@@ -14,7 +14,6 @@ const SyncRefreshButton = () => {
   const { refreshing, onRefresh } = useManualRefresh();
 
   const handlePress = () => {
-    console.log('test2');
     if (gate === 'premium_required') {
       router.push('/paywall');
       return;
