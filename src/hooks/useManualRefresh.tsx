@@ -12,7 +12,6 @@ export function useManualRefresh() {
   const [manualRefreshing, setManualRefreshing] = useState(false);
 
   const onRefresh = async () => {
-    console.log('test');
     if (checkSyncGate() === 'premium_required') {
       toast.show({
         placement: 'top',
