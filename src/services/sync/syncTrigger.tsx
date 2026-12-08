@@ -5,7 +5,7 @@
  * `_layout.tsx` après `DatabaseInitializer` — la base doit être prête) :
  *  - Ouverture de l'app / login → adoption puis cycle complet
  *    pull() + push() ; au login sur un nouvel appareil ou un changement de
- *    compte, écran « Récupération de vos données… » pendant le premier pull ;
+ *    compte, écran « Récupération de vos données... » pendant le premier pull ;
  *  - Chaque écriture (repositories → stampForSync → writeBus) → push()
  *    debouncé (2 s), uniquement si en ligne ;
  *  - Retour du réseau (NetInfo) → cycle complet ;
@@ -394,7 +394,7 @@ export function SyncTrigger({ children }: { children?: ReactNode }) {
 
   return (
     // value inline volontaire : SyncTrigger ne re-render que sur ses propres
-    // setState de synchro (isSyncing, adoption…), impact négligeable ; un
+    // setState de synchro (isSyncing, adoption...), impact négligeable ; un
     // useMemo serait de toute façon mémoïsé par React Compiler (faux positif).
     // eslint-disable-next-line react-doctor/jsx-no-constructed-context-values
     <SyncRefreshContext.Provider value={{ refresh, isSyncing }}>

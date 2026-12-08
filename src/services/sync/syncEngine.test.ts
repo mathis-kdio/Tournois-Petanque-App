@@ -566,9 +566,9 @@ describe('syncEngine', () => {
       expect(mockDb.update).toHaveBeenCalledTimes(1);
       const setMock = mockDb.update.mock.results[0].value.set as jest.Mock;
       const setArg = setMock.mock.calls[0][0];
-      // Champ local jamais écrasé par le pull…
+      // Champ local jamais écrasé par le pull...
       expect(setArg).not.toHaveProperty('estTournoiActuel');
-      // …mais le reste de la ligne distante est bien appliqué.
+      // ...mais le reste de la ligne distante est bien appliqué.
       expect(setArg).toMatchObject({
         id: 'tournoi-1',
         name: 'Mon tournoi',
