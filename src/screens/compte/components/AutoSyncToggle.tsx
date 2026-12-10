@@ -46,6 +46,10 @@ const AutoSyncToggle = () => {
           value={gate === 'allowed' && enabled}
           onValueChange={toggle}
           disabled={gate !== 'allowed'}
+          thumbColor={'#ffffff'}
+          activeThumbColor={'#ffffff'}
+          ios_backgroundColor={'#ffffff'}
+          trackColorclassName="bg-custom-dark-blue"
         />
       </HStack>
     </Pressable>
