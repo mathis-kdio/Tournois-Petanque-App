@@ -57,18 +57,26 @@ export async function refreshPremium(): Promise<void> {
     const info = await getCustomerInfo();
     setPremium(!!info?.entitlements.active[PREMIUM_ENTITLEMENT_ID]);
   } catch (e) {
-    setPremium(false);
+    // Erreur transitoire (hors ligne, 5xx) : on conserve l'état précédent
+    // plutôt que de retirer le premium à un abonné.
     console.warn('[premium] refresh error', e);
   } finally {
     setLoading(false);
   }
 }
 
+let listenerInitialized = false;
+
 export function initPremiumListener(): void {
   if (!isPurchasesConfigured()) {
     setLoading(false);
     return;
   }
+  // StrictMode / Fast Refresh : un seul abonnement au listener.
+  if (listenerInitialized) {
+    return;
+  }
+  listenerInitialized = true;
   addCustomerInfoListener((info: CustomerInfo) => {
     setPremium(!!info.entitlements.active[PREMIUM_ENTITLEMENT_ID]);
   });
