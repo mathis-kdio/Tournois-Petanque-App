@@ -59,10 +59,12 @@ const Abonnement = () => {
         </Text>
         <Avantages />
         {isPremium ? (
-          <Button onPress={openStoreSubscriptions}>
-            <ButtonIcon as={StarIcon} />
-            <ButtonText className="ml-2">{t('gerer_abonnement')}</ButtonText>
-          </Button>
+          Platform.OS !== 'web' && (
+            <Button onPress={openStoreSubscriptions}>
+              <ButtonIcon as={StarIcon} />
+              <ButtonText className="ml-2">{t('gerer_abonnement')}</ButtonText>
+            </Button>
+          )
         ) : (
           <Button action="primary" onPress={() => router.push('/paywall')}>
             <ButtonIcon as={StarIcon} />
