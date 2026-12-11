@@ -5,7 +5,14 @@ import {
 } from '@/services/purchases/revenuecat';
 import { Session, User } from '@supabase/supabase-js';
 import { supabaseClient } from '@utils/supabase';
-import { createContext, use, useEffect, useState } from 'react';
+import {
+  createContext,
+  use,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 const linkRevenueCat = (userId: string | undefined) => {
   if (userId) {
@@ -35,6 +42,17 @@ export const AuthProvider = ({ children }: any) => {
   const [user, setUser] = useState<User>();
   const [session, setSession] = useState<Session | null>();
   const [loading, setLoading] = useState(true);
+  // Dernier user id lié côté RevenueCat : évite un logIn/logOut à chaque
+  // événement auth (TOKEN_REFRESHED toutes les ~50 min, etc.).
+  const linkedUserId = useRef<string | null | undefined>(undefined);
+
+  const linkRevenueCatIfNeeded = (userId: string | undefined) => {
+    if (linkedUserId.current === userId) {
+      return;
+    }
+    linkedUserId.current = userId;
+    linkRevenueCat(userId);
+  };
 
   useEffect(() => {
     const setData = async () => {
@@ -46,7 +64,7 @@ export const AuthProvider = ({ children }: any) => {
       setSession(session);
       setUser(session?.user);
       setLoading(false);
-      linkRevenueCat(session?.user?.id);
+      linkRevenueCatIfNeeded(session?.user?.id);
     };
 
     const { data: listener } = supabaseClient.auth.onAuthStateChange(
@@ -54,7 +72,7 @@ export const AuthProvider = ({ children }: any) => {
         setSession(session);
         setUser(session?.user);
         setLoading(false);
-        linkRevenueCat(session?.user?.id);
+        linkRevenueCatIfNeeded(session?.user?.id);
       },
     );
 
@@ -65,11 +83,14 @@ export const AuthProvider = ({ children }: any) => {
     };
   }, []);
 
-  const value = {
-    session,
-    user,
-    signOut: () => supabaseClient.auth.signOut(),
-  };
+  const value = useMemo(
+    () => ({
+      session,
+      user,
+      signOut: () => supabaseClient.auth.signOut(),
+    }),
+    [session, user],
+  );
 
   // use a provider to pass down the value
   return (
