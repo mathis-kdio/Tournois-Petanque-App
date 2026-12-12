@@ -9,23 +9,36 @@ import { VStack } from '@/components/ui/vstack';
 import { usePremium } from '@/services/purchases/premiumStore';
 import { restorePurchases } from '@/services/purchases/revenuecat';
 import { useRouter } from 'expo-router';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Linking, Platform } from 'react-native';
 
 const openStoreSubscriptions = () => {
-  if (Platform.OS === 'ios') {
-    Linking.openURL('https://apps.apple.com/account/subscriptions');
-  } else if (Platform.OS === 'android') {
-    Linking.openURL('https://play.google.com/store/account/subscriptions');
+  const url =
+    Platform.OS === 'ios'
+      ? 'https://apps.apple.com/account/subscriptions'
+      : Platform.OS === 'android'
+        ? 'https://play.google.com/store/account/subscriptions'
+        : null;
+  if (!url) {
+    return;
   }
+  Linking.openURL(url).catch((e) =>
+    console.warn('[abonnement] openURL error', e),
+  );
 };
 
 const Abonnement = () => {
   const { t } = useTranslation();
   const router = useRouter();
   const { isPremium, isLoading, refresh } = usePremium();
+  const [restoring, setRestoring] = useState(false);
 
   const restaurer = async () => {
+    if (restoring) {
+      return;
+    }
+    setRestoring(true);
     try {
       await restorePurchases();
       await refresh();
@@ -36,6 +49,7 @@ const Abonnement = () => {
         }),
       );
     }
+    setRestoring(false);
   };
 
   return (
@@ -49,7 +63,7 @@ const Abonnement = () => {
               ? t('abonnement_premium_actif')
               : t('aucun_abonnement')}
         </Text>
-        <Button onPress={restaurer}>
+        <Button onPress={restaurer} isDisabled={restoring}>
           <ButtonIcon as={LoaderIcon} />
           <ButtonText className="ml-2">{t('restaurer_achats')}</ButtonText>
         </Button>
