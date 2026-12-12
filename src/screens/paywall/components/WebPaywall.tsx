@@ -1,3 +1,4 @@
+import Avantages from '@/components/abonnement/Avantages';
 import { Button, ButtonText } from '@/components/ui/button';
 import { ScrollView } from '@/components/ui/scroll-view';
 import { Text } from '@/components/ui/text';
@@ -5,7 +6,18 @@ import { VStack } from '@/components/ui/vstack';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import AchatIndisponible from './AchatIndisponible';
-import Avantages from '@/components/abonnement/Avantages';
+
+/** Seules les URLs https sont acceptées pour la redirection paywall. */
+const isSafePaywallUrl = (value: string | undefined): value is string => {
+  if (!value) {
+    return false;
+  }
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
 
 const WebPaywall = () => {
   const { t } = useTranslation();
@@ -13,7 +25,7 @@ const WebPaywall = () => {
 
   const paywallUrl = process.env.EXPO_PUBLIC_REVENUECAT_WEB_PAYWALL_URL;
 
-  if (!paywallUrl) {
+  if (!isSafePaywallUrl(paywallUrl)) {
     return <AchatIndisponible />;
   }
 
