@@ -5,12 +5,7 @@ import {
 import { useSyncGate } from '@/services/sync/useSyncGate';
 import { useEffect, useState } from 'react';
 
-/**
- * État du bouton « synchronisation automatique » de l'écran compte :
- * valeur du réglage local + gardien premium (useSyncGate). Le bouton
- * n'est fonctionnel que si le gardien autorise la synchro ; sinon il est
- * verrouillé et renvoie vers le paywall.
- */
+/** Réglage local + gardien premium : verrouillé si la synchro est refusée. */
 export function useAutoSyncEnabled() {
   const { gate } = useSyncGate();
   const [enabled, setEnabled] = useState(true);
