@@ -46,7 +46,9 @@ function getIsLoading(): boolean {
   return isLoading;
 }
 
-export async function refreshPremium(): Promise<void> {
+let inFlightRefresh: Promise<void> | null = null;
+
+async function doRefreshPremium(): Promise<void> {
   if (!isPurchasesConfigured()) {
     setPremium(false);
     setLoading(false);
@@ -63,6 +65,19 @@ export async function refreshPremium(): Promise<void> {
   } finally {
     setLoading(false);
   }
+}
+
+/**
+ * Rafraîchit le statut premium. Les appels concurrents (login + listener +
+ * restore) partagent la même requête en vol au lieu d'en lancer plusieurs.
+ */
+export function refreshPremium(): Promise<void> {
+  if (!inFlightRefresh) {
+    inFlightRefresh = doRefreshPremium().finally(() => {
+      inFlightRefresh = null;
+    });
+  }
+  return inFlightRefresh;
 }
 
 let listenerInitialized = false;

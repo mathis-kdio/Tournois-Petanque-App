@@ -14,17 +14,10 @@ import {
   useState,
 } from 'react';
 
-const linkRevenueCat = (userId: string | undefined) => {
-  if (userId) {
-    loginRevenueCat(userId)
-      .then(() => refreshPremium())
-      .catch((e) => console.warn('[RevenueCat] logIn error', e));
-  } else {
-    logoutRevenueCat()
-      .then(() => refreshPremium())
-      .catch((e) => console.warn('[RevenueCat] logOut error', e));
-  }
-};
+const linkRevenueCat = (userId: string | undefined) =>
+  userId
+    ? loginRevenueCat(userId).then(() => refreshPremium())
+    : logoutRevenueCat().then(() => refreshPremium());
 
 const AuthContext = createContext<{
   session: Session | null | undefined;
@@ -42,8 +35,7 @@ export const AuthProvider = ({ children }: any) => {
   const [user, setUser] = useState<User>();
   const [session, setSession] = useState<Session | null>();
   const [loading, setLoading] = useState(true);
-  // Dernier user id lié côté RevenueCat : évite un logIn/logOut à chaque
-  // événement auth (TOKEN_REFRESHED toutes les ~50 min, etc.).
+
   const linkedUserId = useRef<string | null | undefined>(undefined);
 
   const linkRevenueCatIfNeeded = (userId: string | undefined) => {
@@ -51,7 +43,12 @@ export const AuthProvider = ({ children }: any) => {
       return;
     }
     linkedUserId.current = userId;
-    linkRevenueCat(userId);
+    linkRevenueCat(userId).catch((e) => {
+      if (linkedUserId.current === userId) {
+        linkedUserId.current = undefined;
+      }
+      console.warn('[RevenueCat] link error', e);
+    });
   };
 
   useEffect(() => {
