@@ -14,7 +14,12 @@ export function useForceSync() {
   const { user } = useAuth();
 
   return async (): Promise<string[]> => {
-    if (!user || checkSyncGate() === 'premium_required') return [];
+    if (!user) return [];
+    if (checkSyncGate() === 'premium_required') {
+      // Feedback explicite : sinon l'action semble ne rien faire.
+      Alert.alert(t('sync_auto_premium'));
+      return [];
+    }
     try {
       const result = await syncCycle({ userId: user.id });
       if (result.errors.length === 0) {
