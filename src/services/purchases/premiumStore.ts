@@ -59,18 +59,14 @@ async function doRefreshPremium(): Promise<void> {
     const info = await getCustomerInfo();
     setPremium(!!info?.entitlements.active[PREMIUM_ENTITLEMENT_ID]);
   } catch (e) {
-    // Erreur transitoire (hors ligne, 5xx) : on conserve l'état précédent
-    // plutôt que de retirer le premium à un abonné.
+    // Erreur transitoire : conserver l'état plutôt que retirer le premium.
     console.warn('[premium] refresh error', e);
   } finally {
     setLoading(false);
   }
 }
 
-/**
- * Rafraîchit le statut premium. Les appels concurrents (login + listener +
- * restore) partagent la même requête en vol au lieu d'en lancer plusieurs.
- */
+/** Les appels concurrents partagent la même requête en vol. */
 export function refreshPremium(): Promise<void> {
   if (!inFlightRefresh) {
     inFlightRefresh = doRefreshPremium().finally(() => {
