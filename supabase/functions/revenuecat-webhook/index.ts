@@ -1,11 +1,12 @@
-// Edge Function Supabase : webhook RevenueCat
+// Edge Function Supabase : webhook RevenueCat.
 // Déploiement : supabase functions deploy revenuecat-webhook
 //
-// Secret : REVENUECAT_WEBHOOK_SECRET obligatoire, à définir via
-// `supabase secrets set REVENUECAT_WEBHOOK_SECRET=<valeur>` et à reporter dans
-// RevenueCat (header `Authorization: Bearer <valeur>` du webhook).
-// Sans secret configuré, seuls les events de test (type TEST, aucune écriture
-// en base) sont acceptés ; tout le reste est refusé (500).
+// Secret : REVENUECAT_WEBHOOK_SECRET (supabase secrets set) doit être reporté
+// dans RevenueCat comme header `Authorization: Bearer <valeur>`. Sans secret,
+// seuls les events TEST (sans écriture) sont acceptés, tout le reste est refusé.
+//
+// Invariant amont (docs/plan-revenuecat.md § 0) : les achats sont toujours faits
+// par un compte connecté, donc app_user_id = profiles.id = auth.users.id.
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -21,11 +22,9 @@ const ACTIVE_TYPES = new Set([
   'NON_RENEWING_PURCHASE',
 ]);
 
-// Événements qui ne changent PAS le statut : l'utilisateur reste premium
-// jusqu'à la fin de la période payée.
-// - CANCELLATION : désabonnement, effectif à la date d'expiration (EXPIRATION) ;
-// - BILLING_ISSUE : période de grâce, l'accès est conservé ;
-// - TRANSFER / SUBSCRIBER_ALIAS : changement d'app_user_id, sans impact direct.
+// Événements sans effet sur le statut : l'accès reste ouvert jusqu'à la fin de
+// la période payée (CANCELLATION, BILLING_ISSUE) ou change simplement
+// d'app_user_id (TRANSFER, SUBSCRIBER_ALIAS).
 const NEUTRAL_TYPES = new Set([
   'CANCELLATION',
   'BILLING_ISSUE',
@@ -33,7 +32,8 @@ const NEUTRAL_TYPES = new Set([
   'SUBSCRIBER_ALIAS',
 ]);
 
-// Événements qui révoquent l'accès immédiatement.
+// EXPIRATION : premium_expires_at fait foi (+ 3 jours de grâce dans
+// public.is_premium). REFUND : révocation immédiate, sans grâce.
 const REVOKE_TYPES = new Set(['EXPIRATION', 'REFUND']);
 
 const supabase = createClient(
@@ -63,14 +63,13 @@ serve(async (req) => {
     return json({ error: 'invalid json' }, 400);
   }
 
-  // Le payload RevenueCat contient l'objet `event` (v2) ou est l'event (v1)
+  // Payload v2 : { event }, payload v1 : l'event lui-même.
   const event = body?.event ?? body;
   const type: string | undefined = event?.type;
   const appUserId: string | undefined = event?.app_user_id;
 
-  // Secret partagé obligatoire. Seul l'event de test du dashboard RevenueCat
-  // (qui n'écrit rien en base) reste accepté sans secret, pour permettre de
-  // valider la connectivité.
+  // L'event TEST du dashboard reste accepté sans secret (aucune écriture) pour
+  // pouvoir valider la connectivité.
   const secret = Deno.env.get('REVENUECAT_WEBHOOK_SECRET');
   if (secret) {
     const auth = req.headers.get('authorization') ?? '';
@@ -96,21 +95,20 @@ serve(async (req) => {
     return json({ received: true, skipped: true });
   }
 
-  // L'app_user_id devient la clé primaire uuid de profiles : tout autre format
-  // (anonyme, email) ferait échouer la requête SQL en boucle de retry.
+  // Filet de sécurité, pas un cas nominal : events de test, événement émis avant
+  // le logIn, achat hors de l'app. Aucun profil ne peut correspondre, on les
+  // ignore (200, sans retry) plutôt que de caster un uuid invalide en boucle.
   if (!UUID_RE.test(appUserId)) {
     return json({ received: true, type, skipped: 'non-uuid app_user_id' });
   }
 
-  // Statut premium : priorité à l'objet entitlements s'il est présent, sinon
-  // au type d'événement. `undefined` = ne pas toucher à la colonne.
+  // Priorité à l'objet entitlements s'il est présent, sinon au type d'événement.
+  // `undefined` = ne pas toucher à la colonne.
   const ent = event?.entitlements?.[PREMIUM_ENTITLEMENT];
   let isPremium: boolean | undefined;
   let expiresAt: string | null | undefined;
 
-  // Event rattaché explicitement à un/des entitlement(s) : on ne traite que
-  // ceux qui concernent "premium" (évite de basculer le statut pour un autre
-  // entitlement si l'app en ajoute un jour).
+  // Event rattaché à d'autres entitlements : ne pas toucher au statut premium.
   const eventEntitlementIds: string[] = Array.isArray(event?.entitlement_ids)
     ? event.entitlement_ids
     : event?.entitlement_id
@@ -120,7 +118,7 @@ serve(async (req) => {
     eventEntitlementIds.length === 0 ||
     eventEntitlementIds.includes(PREMIUM_ENTITLEMENT);
 
-  // Date d'expiration de l'event (ms) -> ISO, si l'objet entitlements est absent.
+  // Date d'expiration de l'event (ms) -> ISO, si `entitlements` est absent.
   const expirationFromEvent: string | undefined = event?.expiration_at_ms
     ? new Date(event.expiration_at_ms).toISOString()
     : undefined;
@@ -136,7 +134,9 @@ serve(async (req) => {
     isPremium = true;
     expiresAt = expirationFromEvent;
   } else if (REVOKE_TYPES.has(type)) {
-    isPremium = false;
+    // EXPIRATION laisse is_premium à true : c'est la date qui ferme l'accès, et
+    // la basculer ici supprimerait les 3 jours de grâce.
+    isPremium = type === 'REFUND' ? false : undefined;
     expiresAt = expirationFromEvent;
   } else if (NEUTRAL_TYPES.has(type)) {
     isPremium = undefined;
@@ -146,14 +146,12 @@ serve(async (req) => {
       received: true,
       type,
       skipped: 'unknown event type',
-      // Diagnostic pour le bouton "Send test event" de RevenueCat : confirme
-      // que la fonction voit bien le secret partagé.
+      // Diagnostic du bouton « Send test event » : confirme que le secret est vu.
       ...(type === 'TEST' ? { secretConfigured: !!secret } : {}),
     });
   }
 
-  // Anti-rejeu : la RPC ignore l'event si un event plus récent a déjà été
-  // appliqué (RevenueCat peut rejouer ou livrer dans le désordre).
+  // La RPC ignore un event plus ancien que le dernier appliqué (rejeu, désordre).
   const eventAt: string | null = event?.event_timestamp_ms
     ? new Date(event.event_timestamp_ms).toISOString()
     : null;
