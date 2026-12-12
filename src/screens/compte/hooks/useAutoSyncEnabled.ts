@@ -1,8 +1,8 @@
-import { useSyncGate } from '@/services/sync/useSyncGate';
 import {
   getAutoSyncEnabled,
   setAutoSyncEnabled,
 } from '@/services/sync/autoSyncSetting';
+import { useSyncGate } from '@/services/sync/useSyncGate';
 import { useEffect, useState } from 'react';
 
 /**
@@ -26,8 +26,14 @@ export function useAutoSyncEnabled() {
   }, []);
 
   const toggle = async (value: boolean) => {
+    const previous = enabled;
     setEnabled(value);
-    await setAutoSyncEnabled(value);
+    try {
+      await setAutoSyncEnabled(value);
+    } catch (e) {
+      setEnabled(previous);
+      console.warn('[autoSync] persist error', e);
+    }
   };
 
   return { gate, enabled, toggle };

@@ -516,7 +516,7 @@ describe('syncEngine', () => {
       expect(mockDb.update).toHaveBeenCalled();
     });
 
-    it("préserve estTournoiActuel (champ local) quand le pull écrase un tournoi synced=true", async () => {
+    it('préserve estTournoiActuel (champ local) quand le pull écrase un tournoi synced=true', async () => {
       // Scénario : tournoi créé localement (estTournoiActuel=true), poussé
       // (synced=true), puis reçu à nouveau au pull. Le mapper distant force
       // estTournoiActuel=false : l'update LWW ne doit PAS l'écrire, sinon le

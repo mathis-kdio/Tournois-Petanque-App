@@ -1,5 +1,5 @@
 import { usePremium } from '@/services/purchases/premiumStore';
-import { checkSyncGate, type SyncGateResult } from './autoSyncSetting';
+import { type SyncGateResult } from './autoSyncSetting';
 
 export interface SyncGate {
   gate: SyncGateResult;
@@ -10,7 +10,7 @@ export interface SyncGate {
 export function useSyncGate(): SyncGate {
   const { isPremium, isLoading } = usePremium();
   return {
-    gate: checkSyncGate(),
+    gate: isPremium ? 'allowed' : 'premium_required',
     isPremium,
     isLoading,
   };
