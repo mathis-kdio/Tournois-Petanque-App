@@ -17,11 +17,7 @@ jest.mock('@/hooks/useManualRefresh', () => ({
 }));
 
 jest.mock('@/services/sync/useSyncGate', () => ({
-  useSyncGate: () => ({
-    gate: mockGate,
-    isPremium: mockGate === 'allowed',
-    isLoading: false,
-  }),
+  useSyncGate: () => ({ gate: mockGate }),
 }));
 
 jest.mock('expo-router', () => ({

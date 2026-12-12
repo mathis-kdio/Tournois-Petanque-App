@@ -46,6 +46,8 @@ function setupInsertValuesMock() {
 }
 
 const mockSelectIn = jest.fn();
+/** Réponse de la vue profiles_premium (garde anti-saut de curseur au pull). */
+const mockIsPremiumActive = jest.fn();
 
 jest.mock('@/utils/supabase', () => ({
   supabaseClient: {
@@ -53,9 +55,13 @@ jest.mock('@/utils/supabase', () => ({
       upsert: mockUpsert,
       select: (...args: any[]) => {
         // select('id, server_updated_at, updated_at') suivi de .in(...) =
-        // relecture post-upsert ; select('*') suivi de .gt(...) = pull paginé.
+        // relecture post-upsert ; select('*') suivi de .gt(...) = pull paginé ;
+        // select('is_premium_active') suivi de .maybeSingle() = garde premium.
         if (args[0] === 'id, server_updated_at, updated_at') {
           return { in: (...inArgs: any[]) => mockSelectIn(...inArgs) };
+        }
+        if (args[0] === 'is_premium_active') {
+          return { maybeSingle: () => mockIsPremiumActive() };
         }
         return mockSelectRemote(...args);
       },
@@ -188,6 +194,7 @@ describe('syncEngine', () => {
     setupUpsertSuccess();
     setupSelectRemoteAlwaysEmpty();
     mockRun.mockResolvedValue(undefined);
+    mockIsPremiumActive.mockResolvedValue({ data: null, error: null });
   });
 
   describe('push', () => {
@@ -883,6 +890,31 @@ describe('syncEngine', () => {
       const lastPulledAt = mockInsertValues.mock.calls[0][0].lastPulledAt;
       expect(lastPulledAt).toBeGreaterThan(Date.now() - 60_000);
       expect(mockDb.insert).toHaveBeenCalledTimes(1);
+    });
+
+    it("n'avance pas le curseur si le serveur refuse la lecture (policy premium_required)", async () => {
+      // RLS ne renvoie pas d'erreur sur un SELECT refusé (0 ligne) : sans
+      // garde, le curseur sauterait définitivement la fenêtre.
+      const oldCursor = Date.now() - 40 * 24 * 60 * 60 * 1_000;
+      let callCount = 0;
+      mockSelectWhereFn.mockImplementation(async function () {
+        const idx = callCount++;
+        if (idx === 0) {
+          return [{ userId: USER_ID, lastPulledAt: oldCursor, clockOffset: 0 }];
+        }
+        return [];
+      });
+      setupSelectRemoteAlwaysEmpty();
+      mockIsPremiumActive.mockResolvedValue({
+        data: { is_premium_active: false },
+        error: null,
+      });
+
+      const result = await pull({ userId: USER_ID });
+
+      expect(result.pulled).toBe(0);
+      // Aucun upsert de sync_state : le curseur reste inchangé.
+      expect(mockDb.insert).not.toHaveBeenCalled();
     });
 
     it("n'applique rien et n'avance pas le curseur si le fetch échoue", async () => {

@@ -225,6 +225,39 @@ function isAccountDeletedError(err: unknown): boolean {
   );
 }
 
+/**
+ * Refus de la policy RLS `premium_required` (code 42501) : inutile de réessayer
+ * avec backoff, le refus est définitif.
+ */
+function isPremiumRequiredError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    (err as { code?: unknown }).code === '42501'
+  );
+}
+
+/**
+ * RLS ne renvoie pas d'erreur sur un SELECT refusé : la requête réussit avec
+ * 0 ligne, indiscernable d'un compte vide. D'où ce check explicite avant de
+ * faire avancer le curseur de pull.
+ *
+ * `undefined` = indéterminé : l'appelant garde le comportement d'avant.
+ */
+async function isServerPremiumActive(): Promise<boolean | undefined> {
+  try {
+    const { data, error } = await supabaseClient
+      .from('profiles_premium')
+      .select('is_premium_active')
+      .maybeSingle();
+    if (error || !data) return undefined;
+    return (data as { is_premium_active?: boolean }).is_premium_active === true;
+  } catch {
+    // Vue absente ou client sans maybeSingle : comportement d'avant la garde.
+    return undefined;
+  }
+}
+
 async function runPush(
   options: SyncEngineOptions,
 ): Promise<{ pushed: number; errors: string[]; accountDeleted: boolean }> {
@@ -326,6 +359,13 @@ async function runPush(
             // (backoff) ni de continuer les autres tables.
             accountDeleted = true;
             errors.push(`Push ${tableName}: compte supprimé côté serveur`);
+            break;
+          }
+          if (isPremiumRequiredError(err)) {
+            // Refus définitif et identique pour toutes les tables : arrêter.
+            errors.push(
+              `Push ${tableName}: abonnement Premium requis pour synchroniser`,
+            );
             break;
           }
           if (attempt < maxRetries - 1) {
@@ -485,10 +525,17 @@ async function runPull(
     // faire avancer le curseur stocké (base serveur : local + clockOffset) :
     // sinon, avec un compte distant vide, chaque cycle referait un pull
     // complet inutile indéfiniment.
+    //
+    // Un refus de lecture par la policy premium_required renvoie lui aussi
+    // 0 ligne : avancer le curseur sauterait définitivement la fenêtre. On ne
+    // l'avance donc que si l'abonnement n'est pas explicitement inactif.
     if (cursorTooOld) {
-      await upsertSyncState(db, userId, {
-        lastPulledAt: Date.now() + clockOffset,
-      });
+      const premiumActive = await isServerPremiumActive();
+      if (premiumActive !== false) {
+        await upsertSyncState(db, userId, {
+          lastPulledAt: Date.now() + clockOffset,
+        });
+      }
     }
     return { pulled: 0, errors };
   }

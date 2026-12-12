@@ -8,7 +8,7 @@ type SdkModule = Pick<
 >;
 type PurchasesStatic = SdkModule['default'];
 
-export interface RevenueCatDeps {
+interface RevenueCatDeps {
   apiKey: string | undefined;
   /** Résout le module SDK (import statique natif, import dynamique web). */
   loadSdk: () => Promise<SdkModule>;

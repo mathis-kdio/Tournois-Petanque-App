@@ -3,6 +3,10 @@ import {
   loginRevenueCat,
   logoutRevenueCat,
 } from '@/services/purchases/revenuecat';
+import {
+  markSessionLinked,
+  markSessionNotLinked,
+} from '@/services/purchases/sessionLink';
 import { Session, User } from '@supabase/supabase-js';
 import { supabaseClient } from '@utils/supabase';
 import {
@@ -14,10 +18,17 @@ import {
   useState,
 } from 'react';
 
+/** Rattache le SDK RevenueCat au compte et publie l'état dans `sessionLink`. */
 const linkRevenueCat = (userId: string | undefined) =>
   userId
-    ? loginRevenueCat(userId).then(() => refreshPremium())
-    : logoutRevenueCat().then(() => refreshPremium());
+    ? loginRevenueCat(userId).then(() => {
+        markSessionLinked(userId);
+        return refreshPremium();
+      })
+    : logoutRevenueCat().then(() => {
+        markSessionNotLinked();
+        return refreshPremium();
+      });
 
 const AuthContext = createContext<{
   session: Session | null | undefined;
@@ -47,6 +58,9 @@ export const AuthProvider = ({ children }: any) => {
       if (linkedUserId.current === userId) {
         linkedUserId.current = undefined;
       }
+      // Échec du rattachement : refuser la redemption plutôt que risquer un
+      // achat anonyme.
+      markSessionNotLinked();
       console.warn('[RevenueCat] link error', e);
     });
   };
