@@ -1,0 +1,159 @@
+import { createRevenueCat } from './revenuecat.common';
+
+type Calls = string[];
+
+function makeSdk() {
+  const calls: Calls = [];
+  const Purchases = {
+    setLogLevel: jest.fn(() => calls.push('setLogLevel')),
+    configure: jest.fn(() => calls.push('configure')),
+    getCustomerInfo: jest.fn(async () => {
+      calls.push('getCustomerInfo');
+      return { entitlements: { active: {} } };
+    }),
+    logIn: jest.fn(async () => {
+      calls.push('logIn');
+      return { customerInfo: { entitlements: { active: {} } } };
+    }),
+    getAppUserID: jest.fn(async () => 'user-1'),
+    logOut: jest.fn(async () => {
+      calls.push('logOut');
+    }),
+    addCustomerInfoUpdateListener: jest.fn(),
+    removeCustomerInfoUpdateListener: jest.fn(),
+    restorePurchases: jest.fn(async () => {
+      calls.push('restorePurchases');
+      return { entitlements: { active: {} } };
+    }),
+    parseAsWebPurchaseRedemption: jest.fn(async () => null),
+    redeemWebPurchase: jest.fn(async () => ({ result: 'SUCCESS' })),
+  };
+  const module = {
+    default: Purchases as any,
+    LOG_LEVEL: { DEBUG: 'DEBUG', ERROR: 'ERROR' } as any,
+  };
+  return { calls, Purchases, module };
+}
+
+const restoreStub = (P: any) => P.getCustomerInfo();
+
+function create(deps: {
+  apiKey?: string | undefined;
+  loadSdk: () => Promise<any>;
+  supportsWebRedemption?: boolean;
+  restore?: (P: any) => Promise<any>;
+}) {
+  return createRevenueCat({
+    apiKey: deps.apiKey === undefined ? 'pk_test' : deps.apiKey,
+    loadSdk: deps.loadSdk,
+    restore: deps.restore ?? restoreStub,
+    supportsWebRedemption: deps.supportsWebRedemption ?? false,
+  });
+}
+
+describe('createRevenueCat', () => {
+  it('configure le SDK avant tout appel (pas de course au démarrage)', async () => {
+    const { calls, module } = makeSdk();
+    const rc = create({ loadSdk: async () => module });
+    await rc.getCustomerInfo();
+    expect(calls).toEqual(['setLogLevel', 'configure', 'getCustomerInfo']);
+  });
+
+  it("n'appelle jamais le SDK quand la clé API manque", async () => {
+    const { calls, module } = makeSdk();
+    const loadSdk = jest.fn(async () => module);
+    const rc = create({ apiKey: '', loadSdk });
+    await expect(rc.getCustomerInfo()).resolves.toBeUndefined();
+    await expect(rc.restorePurchases()).resolves.toBeUndefined();
+    await expect(rc.loginRevenueCat('u1')).resolves.toBeUndefined();
+    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toBeNull();
+    expect(loadSdk).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
+
+  it("n'initialise qu'une seule fois, même avec des appels concurrents", async () => {
+    const { calls, module } = makeSdk();
+    const loadSdk = jest.fn(async () => module);
+    const rc = create({ loadSdk });
+    await Promise.all([
+      rc.getCustomerInfo(),
+      rc.restorePurchases(),
+      rc.loginRevenueCat('u1'),
+      rc.initRevenueCat(),
+    ]);
+    expect(loadSdk).toHaveBeenCalledTimes(1);
+    expect(calls.filter((c) => c === 'configure')).toHaveLength(1);
+  });
+
+  it("retente l'initialisation après un échec", async () => {
+    const { calls, module } = makeSdk();
+    let attempt = 0;
+    const loadSdk = jest.fn(async () => {
+      attempt += 1;
+      if (attempt === 1) {
+        throw new Error('boom');
+      }
+      return module;
+    });
+    const rc = create({ loadSdk });
+    await expect(rc.getCustomerInfo()).rejects.toThrow('boom');
+    await expect(rc.getCustomerInfo()).resolves.toBeDefined();
+    expect(calls.filter((c) => c === 'configure')).toHaveLength(1);
+  });
+
+  it("initRevenueCat n'échoue pas l'appelant en cas d'erreur d'init", async () => {
+    const { module } = makeSdk();
+    const rc = create({
+      loadSdk: async () => {
+        throw new Error('network');
+      },
+    });
+    await expect(rc.initRevenueCat()).resolves.toBeUndefined();
+    expect(module).toBeDefined();
+  });
+
+  it('utilise la stratégie de restore injectée', async () => {
+    const { Purchases, module } = makeSdk();
+    const rc = create({
+      loadSdk: async () => module,
+      restore: (P) => P.restorePurchases(),
+    });
+    await rc.restorePurchases();
+    expect(Purchases.restorePurchases).toHaveBeenCalledTimes(1);
+  });
+
+  it('ne désabonne pas le listener si on annule avant la fin de l’init', async () => {
+    const { Purchases, module } = makeSdk();
+    const rc = create({ loadSdk: async () => module });
+    const unsubscribe = rc.addCustomerInfoListener(() => {});
+    unsubscribe();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(Purchases.addCustomerInfoUpdateListener).not.toHaveBeenCalled();
+  });
+
+  it('pas de redemption web quand la plateforme ne la supporte pas', async () => {
+    const { Purchases, module } = makeSdk();
+    const rc = create({
+      loadSdk: async () => module,
+      supportsWebRedemption: false,
+    });
+    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toBeNull();
+    expect(Purchases.parseAsWebPurchaseRedemption).not.toHaveBeenCalled();
+  });
+
+  it('délègue la redemption web au SDK quand supportée', async () => {
+    const { Purchases, module } = makeSdk();
+    (Purchases.parseAsWebPurchaseRedemption as jest.Mock).mockResolvedValue({
+      redemptionLink: 'https://x',
+    });
+    const rc = create({
+      loadSdk: async () => module,
+      supportsWebRedemption: true,
+    });
+    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toEqual({
+      result: 'SUCCESS',
+    });
+    expect(Purchases.redeemWebPurchase).toHaveBeenCalledTimes(1);
+  });
+});

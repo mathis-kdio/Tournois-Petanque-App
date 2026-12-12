@@ -516,7 +516,7 @@ describe('syncEngine', () => {
       expect(mockDb.update).toHaveBeenCalled();
     });
 
-    it("préserve estTournoiActuel (champ local) quand le pull écrase un tournoi synced=true", async () => {
+    it('préserve estTournoiActuel (champ local) quand le pull écrase un tournoi synced=true', async () => {
       // Scénario : tournoi créé localement (estTournoiActuel=true), poussé
       // (synced=true), puis reçu à nouveau au pull. Le mapper distant force
       // estTournoiActuel=false : l'update LWW ne doit PAS l'écrire, sinon le
@@ -566,9 +566,9 @@ describe('syncEngine', () => {
       expect(mockDb.update).toHaveBeenCalledTimes(1);
       const setMock = mockDb.update.mock.results[0].value.set as jest.Mock;
       const setArg = setMock.mock.calls[0][0];
-      // Champ local jamais écrasé par le pull…
+      // Champ local jamais écrasé par le pull...
       expect(setArg).not.toHaveProperty('estTournoiActuel');
-      // …mais le reste de la ligne distante est bien appliqué.
+      // ...mais le reste de la ligne distante est bien appliqué.
       expect(setArg).toMatchObject({
         id: 'tournoi-1',
         name: 'Mon tournoi',

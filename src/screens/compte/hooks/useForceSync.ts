@@ -1,4 +1,5 @@
 import { useAuth } from '@/components/supabase/SessionProvider';
+import { checkSyncGate } from '@/services/sync/autoSyncSetting';
 import { syncCycle } from '@/services/sync/syncEngine';
 import { useTranslation } from 'react-i18next';
 import { Alert } from 'react-native';
@@ -14,6 +15,11 @@ export function useForceSync() {
 
   return async (): Promise<string[]> => {
     if (!user) return [];
+    if (checkSyncGate() === 'premium_required') {
+      // Feedback explicite : sinon l'action semble ne rien faire.
+      Alert.alert(t('sync_auto_premium'));
+      return [];
+    }
     try {
       const result = await syncCycle({ userId: user.id });
       if (result.errors.length === 0) {
