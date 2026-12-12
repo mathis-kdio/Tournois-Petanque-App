@@ -122,9 +122,8 @@ export function useSyncTrigger() {
   const runCycle = useCallback(
     async (reason: string, automatic = true) => {
       if (!userId) return;
-      // Toute la synchro est réservée au premium : les déclencheurs
-      // automatiques exigent en plus le réglage « synchro auto » activé ;
-      // le refresh manuel (automatic = false) exige seulement le premium.
+      // Premium requis ; un déclencheur automatique exige en plus le réglage
+      // « synchro auto » activé.
       if (automatic ? !(await isAutoSyncActive()) : !isSyncAllowed()) return;
       // Adoption en attente de choix → suspendre les cycles automatiques
       // (le choix de l'utilisateur déclenchera la synchro adaptée).
@@ -196,8 +195,7 @@ export function useSyncTrigger() {
     let cancelled = false;
 
     (async () => {
-      // Toute la synchro est réservée au premium : hors premium, ni adoption
-      // ni cycle au login (prepareLoginSync interroge déjà le compte distant).
+      // Hors premium : ni adoption ni cycle au login.
       if (!isSyncAllowed()) {
         if (!cancelled) setIsRecovering(false);
         return;
