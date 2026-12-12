@@ -1,11 +1,6 @@
--- =============================================================================
--- 0003 : statut premium (RevenueCat) dans public.profiles
--- =============================================================================
--- La source de vérité du statut premium reste RevenueCat (SDK côté client).
--- Ces colonnes servent de miroir côté Supabase, alimenté par le webhook
--- RevenueCat (Edge Function `revenuecat-webhook`) et lisible par le client
--- en fallback. L'écriture est réservée au service role (Edge Function).
--- =============================================================================
+-- 0003 : miroir du statut premium (RevenueCat) dans public.profiles.
+-- Source de vérité : RevenueCat. Ces colonnes sont écrites par le webhook
+-- (service_role uniquement), voir 0004 pour le durcissement des droits.
 
 ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS is_premium boolean NOT NULL DEFAULT false,
@@ -16,7 +11,7 @@ CREATE INDEX IF NOT EXISTS profiles_is_premium_idx
   ON public.profiles (is_premium)
   WHERE is_premium;
 
--- Lecture du propre profil (complète la policy existante du starter si besoin)
+-- Créée ici puis supprimée en 0004 : profiles_owner_select (0001) la couvre.
 DO $$
 BEGIN
   IF NOT EXISTS (
