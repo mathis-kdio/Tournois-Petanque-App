@@ -12,11 +12,7 @@ export interface RevenueCatDeps {
   apiKey: string | undefined;
   /** Résout le module SDK (import statique natif, import dynamique web). */
   loadSdk: () => Promise<SdkModule>;
-  /**
-   * Stratégie de "restore" :
-   * - web : pas de store à synchroniser, relire le customerInfo suffit ;
-   * - natif : Purchases.restorePurchases() synchronise avec l'App Store / Play Store.
-   */
+  /** web : relire le customerInfo suffit ; natif : synchro App Store / Play. */
   restore: (Purchases: PurchasesStatic) => Promise<CustomerInfo>;
   /** true sur web (redemption links), false sur natif. */
   supportsWebRedemption: boolean;
@@ -30,9 +26,8 @@ export interface RevenueCatDeps {
 export function createRevenueCat(deps: RevenueCatDeps) {
   const apiKey = deps.apiKey;
   let sdkPromise: Promise<SdkModule> | null = null;
-  // Promesse d'initialisation partagée : toutes les API publiques l'attendent,
-  // ce qui évite d'appeler le SDK avant Purchases.configure() (cf. _layout et
-  // le retour du paywall web, qui s'exécutent au même tick).
+  // Attendue par toutes les API publiques : évite d'appeler le SDK avant
+  // Purchases.configure().
   let initPromise: Promise<void> | null = null;
 
   const loadSdk = () => {
@@ -80,6 +75,11 @@ export function createRevenueCat(deps: RevenueCatDeps) {
     }
   }
 
+  /**
+   * Rattache le SDK au compte connecté. Tout achat doit suivre ce `logIn` :
+   * l'`app_user_id` doit être l'uuid Supabase pour que le webhook écrive
+   * `profiles.is_premium` (docs/plan-revenuecat.md § 0).
+   */
   async function loginRevenueCat(
     userId: string,
   ): Promise<CustomerInfo | undefined> {
