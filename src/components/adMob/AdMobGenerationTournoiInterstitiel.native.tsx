@@ -57,6 +57,23 @@ export const initInterstitial = async (): Promise<boolean> => {
     return false;
   }
 
+  // Après les await (consentement, puis unitId) l'utilisateur a pu s'abonner :
+  // dans ce cas on ne crée pas d'annonce et on signale qu'il n'y a rien à
+  // attendre.
+  if (getIsPremium()) {
+    return false;
+  }
+
+  // Ce point d'entrée précède toujours le `load()` de la nouvelle instance, et
+  // `generation-matchs` n'est remonté qu'après la fermeture de l'annonce : la
+  // précédente n'est donc jamais en cours d'affichage. La détruire évite que ses
+  // listeners natifs restent attachés (fuite).
+  if (interstitialAd) {
+    interstitialAd.destroy();
+    interstitialAd = null;
+  }
+  isLoaded = false;
+
   interstitialAd = InterstitialAd.createForAdRequest(unitId, {
     requestNonPersonalizedAdsOnly,
   });
@@ -81,7 +98,10 @@ export const initInterstitial = async (): Promise<boolean> => {
 
   interstitialAd.addAdEventListener(AdEventType.CLOSED, () => {
     isLoaded = false;
-    interstitialAd?.load();
+    // Un abonné ne verra plus d'annonce : recharger serait une requête inutile.
+    if (!getIsPremium()) {
+      interstitialAd?.load();
+    }
     closedListeners.forEach((cb) => cb());
   });
 

@@ -10,7 +10,11 @@ import {
 } from 'react-native-google-mobile-ads';
 
 const AdMobMatchDetailBanner = () => {
-  const [nonPersonalizedAdsOnly, setNonPersonalizedAdsOnly] = useState(false);
+  // `null` = consentement pas encore lu : aucune requête d'annonce ne doit
+  // partir avant de savoir si elle peut être personnalisée.
+  const [nonPersonalizedAdsOnly, setNonPersonalizedAdsOnly] = useState<
+    boolean | null
+  >(null);
   const { isPremium } = usePremiumState();
 
   useEffect(() => {
@@ -26,15 +30,18 @@ const AdMobMatchDetailBanner = () => {
         const { createAPersonalisedAdsProfile, selectPersonalisedAds } =
           await AdsConsent.getUserChoices();
 
-        if (
-          !cancelled &&
-          (selectPersonalisedAds === false ||
-            createAPersonalisedAdsProfile === false)
-        ) {
-          setNonPersonalizedAdsOnly(true);
+        if (cancelled) {
+          return;
         }
+        // Refus explicite d'un des deux consentements → annonce non personnalisée,
+        // consentement complet → annonce personnalisée.
+        setNonPersonalizedAdsOnly(
+          selectPersonalisedAds === false ||
+            createAPersonalisedAdsProfile === false,
+        );
       } catch (e) {
-        // Consentement illisible : rester en non personnalisé est le choix sûr.
+        // Seul ce cas force le non personnalisé : le consentement est illisible,
+        // et aucune requête n'est partie avant d'arriver ici.
         console.warn('[AdMob] consent error', e);
         if (!cancelled) {
           setNonPersonalizedAdsOnly(true);
@@ -49,6 +56,12 @@ const AdMobMatchDetailBanner = () => {
 
   if (isPremium) {
     return null;
+  }
+
+  // Place réservée tant que le consentement est inconnu : pas de requête, donc
+  // pas d'annonce personnalisée envoyée par défaut.
+  if (nonPersonalizedAdsOnly === null) {
+    return <VStack className="items-center h-[50px]" />;
   }
 
   let size = BannerAdSize.MEDIUM_RECTANGLE;
