@@ -8,8 +8,7 @@ import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import {
   restoreAndApply,
-  useIsPremium,
-  usePremiumLoading,
+  usePremiumState,
 } from '@/services/purchases/premiumStore';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
@@ -34,8 +33,7 @@ const openStoreSubscriptions = () => {
 const Abonnement = () => {
   const { t } = useTranslation();
   const router = useRouter();
-  const isPremium = useIsPremium();
-  const isLoading = usePremiumLoading();
+  const { isPremium, isLoading } = usePremiumState();
   const [restoring, setRestoring] = useState(false);
 
   const restaurer = async () => {

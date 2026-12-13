@@ -3,7 +3,7 @@ import type { CustomerInfo } from 'react-native-purchases';
 import { revenueCat } from './revenuecat';
 import { PREMIUM_ENTITLEMENT_ID } from './revenuecat.common';
 
-type PremiumState = { isPremium: boolean; isLoading: boolean };
+export type PremiumState = { isPremium: boolean; isLoading: boolean };
 
 let state: PremiumState = {
   isPremium: false,
@@ -42,8 +42,8 @@ function subscribe(cb: () => void): () => void {
   };
 }
 
-function getIsLoading(): boolean {
-  return state.isLoading;
+function getState(): PremiumState {
+  return state;
 }
 
 export function getIsPremium(): boolean {
@@ -117,10 +117,6 @@ export function initPremiumListener(): void {
   refreshPremium();
 }
 
-export function useIsPremium(): boolean {
-  return useSyncExternalStore(subscribe, getIsPremium, getIsPremium);
-}
-
-export function usePremiumLoading(): boolean {
-  return useSyncExternalStore(subscribe, getIsLoading, getIsLoading);
+export function usePremiumState(): PremiumState {
+  return useSyncExternalStore(subscribe, getState, getState);
 }

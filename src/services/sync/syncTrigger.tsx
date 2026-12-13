@@ -27,7 +27,7 @@ import { onSyncWrite } from '@/db/sync/writeBus';
 import {
   getIsPremium,
   refreshPremium,
-  useIsPremium,
+  usePremiumState,
 } from '@/services/purchases/premiumStore';
 import { isAutoSyncActive } from '@/services/sync/autoSyncSetting';
 import { AccountDeletedDialog } from '@/services/sync/components/AccountDeletedDialog';
@@ -103,7 +103,7 @@ export function useSyncRefresh(): SyncRefreshContextValue {
 export function useSyncTrigger() {
   const { user } = useAuth();
   const userId = user?.id;
-  const isPremium = useIsPremium();
+  const { isPremium } = usePremiumState();
 
   const lastSyncRef = useRef<number>(0);
   const isOnlineRef = useRef<boolean>(true);

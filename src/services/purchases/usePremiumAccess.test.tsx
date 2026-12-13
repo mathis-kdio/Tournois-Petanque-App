@@ -6,8 +6,10 @@ let mockIsLoading = false;
 const mockNavigate = jest.fn();
 
 jest.mock('@/services/purchases/premiumStore', () => ({
-  useIsPremium: () => mockIsPremium,
-  usePremiumLoading: () => mockIsLoading,
+  usePremiumState: () => ({
+    isPremium: mockIsPremium,
+    isLoading: mockIsLoading,
+  }),
 }));
 
 jest.mock('expo-router', () => ({
