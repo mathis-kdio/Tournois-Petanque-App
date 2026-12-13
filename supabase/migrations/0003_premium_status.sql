@@ -7,6 +7,8 @@ ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS premium_expires_at timestamptz,
   ADD COLUMN IF NOT EXISTS revenuecat_app_user_id text;
 
-CREATE INDEX IF NOT EXISTS profiles_is_premium_idx
-  ON public.profiles (is_premium)
-  WHERE is_premium;
+-- Pas d'index sur is_premium : même motif que les 9 index morts supprimés en
+-- 0002 (advisor unused_index). Les deux seules requêtes qui lisent la colonne —
+-- public.is_premium() et public.apply_revenuecat_event() — filtrent sur p.id
+-- (auth.uid() / app_user_id), couvert par la clé primaire ; un index partiel
+-- sur is_premium ne serait lu par aucun plan.
