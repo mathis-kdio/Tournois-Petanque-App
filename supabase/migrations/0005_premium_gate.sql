@@ -66,23 +66,23 @@ DECLARE
   ];
 BEGIN
   FOREACH t IN ARRAY synced_tables LOOP
-    IF NOT EXISTS (
-      SELECT 1 FROM pg_policies
-      WHERE schemaname = 'public'
-        AND tablename = t
-        AND policyname = 'premium_required'
-    ) THEN
-      -- USING : SELECT / UPDATE / DELETE — WITH CHECK : INSERT / UPDATE.
-      EXECUTE format(
-        'CREATE POLICY premium_required ON public.%I
-           AS RESTRICTIVE
-           FOR ALL
-           TO authenticated
-           USING ((SELECT public.is_premium()))
-           WITH CHECK ((SELECT public.is_premium()))',
-        t
-      );
-    END IF;
+    -- Écraser une policy homonyme est le but : tester l'existence sur le seul
+    -- nom laissait passer une policy premium_required déjà présente en
+    -- PERMISSIVE, auquel cas la barrière n'était jamais restrictive. DROP puis
+    -- CREATE rend la migration réellement idempotente, y compris sur une policy
+    -- mal formée. Aucun des deux ordres ne laisse de fenêtre sans policy en
+    -- pratique : la transaction de migration est atomique.
+    EXECUTE format('DROP POLICY IF EXISTS premium_required ON public.%I', t);
+    -- USING : SELECT / UPDATE / DELETE — WITH CHECK : INSERT / UPDATE.
+    EXECUTE format(
+      'CREATE POLICY premium_required ON public.%I
+         AS RESTRICTIVE
+         FOR ALL
+         TO authenticated
+         USING ((SELECT public.is_premium()))
+         WITH CHECK ((SELECT public.is_premium()))',
+      t
+    );
   END LOOP;
 END $$;
 
