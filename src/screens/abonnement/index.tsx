@@ -10,25 +10,11 @@ import {
   restoreAndApply,
   usePremiumState,
 } from '@/services/purchases/premiumStore';
+import { openStoreSubscriptions } from '@/services/purchases/storeSubscriptions';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Linking, Platform } from 'react-native';
-
-const openStoreSubscriptions = () => {
-  const url =
-    Platform.OS === 'ios'
-      ? 'https://apps.apple.com/account/subscriptions'
-      : Platform.OS === 'android'
-        ? 'https://play.google.com/store/account/subscriptions'
-        : null;
-  if (!url) {
-    return;
-  }
-  Linking.openURL(url).catch((e) =>
-    console.warn('[abonnement] openURL error', e),
-  );
-};
+import { Alert, Platform } from 'react-native';
 
 const Abonnement = () => {
   const { t } = useTranslation();
