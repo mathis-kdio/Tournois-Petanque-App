@@ -261,6 +261,12 @@ export function useSyncTrigger() {
   // (un composant keyé par userId, donc remonté) sortirait du périmètre.
   useEffect(() => {
     adoptionPromptRef.current = null;
+    // Le plan de login mémorisé ne survit pas à un changement de compte. La
+    // remise à zéro vit ici, et non dans la cleanup de l'effet de login : cet
+    // effet-là est aussi rejoué à chaque transition de `isPremium`, et la
+    // cleanup effacerait alors le plan que la mémoïsation doit justement
+    // réutiliser (P6).
+    loginPlanRef.current = null;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setAdoptionPrompt(null);
     setAccountDeleted(false);
@@ -369,8 +375,6 @@ export function useSyncTrigger() {
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
-      // Logout / changement de compte : le plan ne concerne plus l'appareil.
-      loginPlanRef.current = null;
     };
   }, [userId, isPremium, runCycle, runPush, setRecovering]);
 
