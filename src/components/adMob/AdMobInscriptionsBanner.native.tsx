@@ -13,21 +13,39 @@ const AdMobInscriptionsBanner = () => {
   const [nonPersonalizedAdsOnly, setNonPersonalizedAdsOnly] = useState(false);
   const { isPremium } = usePremiumState();
 
-  const fetchConsent = async () => {
-    const { createAPersonalisedAdsProfile, selectPersonalisedAds } =
-      await AdsConsent.getUserChoices();
-
-    if (
-      selectPersonalisedAds === false ||
-      createAPersonalisedAdsProfile === false
-    ) {
-      setNonPersonalizedAdsOnly(true);
-    }
-  };
-
   useEffect(() => {
-    fetchConsent();
-  }, []);
+    // La bannière n'est pas rendue pour un abonné : inutile de lire le
+    // consentement (et de déclencher son erreur éventuelle) pour rien.
+    if (isPremium) {
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const { createAPersonalisedAdsProfile, selectPersonalisedAds } =
+          await AdsConsent.getUserChoices();
+
+        if (
+          !cancelled &&
+          (selectPersonalisedAds === false ||
+            createAPersonalisedAdsProfile === false)
+        ) {
+          setNonPersonalizedAdsOnly(true);
+        }
+      } catch (e) {
+        // Consentement illisible : rester en non personnalisé est le choix sûr.
+        console.warn('[AdMob] consent error', e);
+        if (!cancelled) {
+          setNonPersonalizedAdsOnly(true);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isPremium]);
 
   if (isPremium) {
     return null;

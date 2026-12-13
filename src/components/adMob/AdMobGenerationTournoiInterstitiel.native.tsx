@@ -30,30 +30,51 @@ const closedListeners: (() => void)[] = [];
 
 let timeoutId: ReturnType<typeof setTimeout> | null = null;
 
-export const initInterstitial = async () => {
-  const { createAPersonalisedAdsProfile, selectPersonalisedAds } =
-    await AdsConsent.getUserChoices();
-
-  const requestNonPersonalizedAdsOnly =
-    selectPersonalisedAds === false || createAPersonalisedAdsProfile === false;
-
+/**
+ * Prépare l'interstitiel. Retourne `false` quand il n'y a rien à attendre
+ * (abonné premium, plateforme sans pub) : l'appelant enchaîne alors sans pub au
+ * lieu d'attendre un événement qui n'arrivera jamais.
+ */
+export const initInterstitial = async (): Promise<boolean> => {
   if (getIsPremium()) {
-    errorListeners.forEach((cb) => cb(new Error('premium: no ads')));
-    return;
+    return false;
   }
 
-  interstitialAd = InterstitialAd.createForAdRequest(getUnitId(), {
+  let requestNonPersonalizedAdsOnly = false;
+  try {
+    const { createAPersonalisedAdsProfile, selectPersonalisedAds } =
+      await AdsConsent.getUserChoices();
+    requestNonPersonalizedAdsOnly =
+      selectPersonalisedAds === false ||
+      createAPersonalisedAdsProfile === false;
+  } catch (e) {
+    console.warn('[AdMob] consent error', e);
+    requestNonPersonalizedAdsOnly = true;
+  }
+
+  const unitId = getUnitId();
+  if (!unitId) {
+    return false;
+  }
+
+  interstitialAd = InterstitialAd.createForAdRequest(unitId, {
     requestNonPersonalizedAdsOnly,
   });
 
   interstitialAd.addAdEventListener(AdEventType.LOADED, () => {
-    clearTimeout(timeoutId!);
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
+    }
     isLoaded = true;
     loadedListeners.forEach((cb) => cb());
   });
 
   interstitialAd.addAdEventListener(AdEventType.ERROR, (error) => {
-    clearTimeout(timeoutId!);
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
+    }
     isLoaded = false;
     errorListeners.forEach((cb) => cb(error));
   });
@@ -65,11 +86,13 @@ export const initInterstitial = async () => {
   });
 
   timeoutId = setTimeout(() => {
+    timeoutId = null;
     const err = new Error('Timeout : interstitial ad non chargée à temps');
     errorListeners.forEach((cb) => cb(err));
   }, 5000);
 
   interstitialAd.load();
+  return true;
 };
 
 export const showInterstitialAd = () => {
@@ -83,14 +106,37 @@ export const showInterstitialAd = () => {
   }
 };
 
-export const onAdLoaded = (callback: () => void) => {
+/**
+ * Abonnements aux événements de l'interstitiel. Chacun retourne sa fonction de
+ * désabonnement : sans elle, les tableaux de listeners grossissaient à chaque
+ * montage d'écran (les closures gardaient l'état démonté).
+ */
+export const onAdLoaded = (callback: () => void): (() => void) => {
   loadedListeners.push(callback);
+  return () => {
+    const index = loadedListeners.indexOf(callback);
+    if (index >= 0) {
+      loadedListeners.splice(index, 1);
+    }
+  };
 };
 
-export const onAdError = (callback: (error: Error) => void) => {
+export const onAdError = (callback: (error: Error) => void): (() => void) => {
   errorListeners.push(callback);
+  return () => {
+    const index = errorListeners.indexOf(callback);
+    if (index >= 0) {
+      errorListeners.splice(index, 1);
+    }
+  };
 };
 
-export const onAdClosed = (callback: () => void) => {
+export const onAdClosed = (callback: () => void): (() => void) => {
   closedListeners.push(callback);
+  return () => {
+    const index = closedListeners.indexOf(callback);
+    if (index >= 0) {
+      closedListeners.splice(index, 1);
+    }
+  };
 };
