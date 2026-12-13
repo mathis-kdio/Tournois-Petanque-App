@@ -54,6 +54,24 @@ const UUID_RE =
 /** Taille maximale acceptée pour un payload RevenueCat (garde-fou). */
 const MAX_BODY_BYTES = 64_000;
 
+/**
+ * Comparaison à temps constant : `===` sort au premier caractère différent, ce
+ * qui permet de mesurer le secret caractère par caractère.
+ */
+function timingSafeEqual(a: string, b: string): boolean {
+  const encoder = new TextEncoder();
+  const left = encoder.encode(a);
+  const right = encoder.encode(b);
+  if (left.length !== right.length) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < left.length; i++) {
+    diff |= left[i] ^ right[i];
+  }
+  return diff === 0;
+}
+
 serve(async (req) => {
   if (req.method !== 'POST') {
     return json({ error: 'method not allowed' }, 405);
@@ -67,7 +85,11 @@ serve(async (req) => {
   if (contentLength > MAX_BODY_BYTES) {
     return json({ error: 'payload too large' }, 413);
   }
-  if (secret && (req.headers.get('authorization') ?? '') !== `Bearer ${secret}`) {
+  const expectedAuth = `Bearer ${secret ?? ''}`;
+  if (
+    secret &&
+    !timingSafeEqual(req.headers.get('authorization') ?? '', expectedAuth)
+  ) {
     return json({ error: 'unauthorized' }, 401);
   }
 
