@@ -165,6 +165,19 @@ export function useSyncTrigger() {
           return;
         }
 
+        if (result.premiumRequired) {
+          // Le serveur a refusé le cycle faute d'abonnement (policy RLS sur le
+          // push, ou pull vide avec is_premium() = false). L'état local peut
+          // encore afficher Premium — achat expiré depuis un autre appareil,
+          // webhook RevenueCat en retard — on le réaligne sur le serveur pour
+          // que l'UI repasse en verrouillé. lastSyncRef reste inchangé : le
+          // cycle a des erreurs, il doit être rejoué au prochain déclencheur.
+          console.warn(
+            '[sync] abonnement Premium requis côté serveur : état local réaligné',
+          );
+          void refreshPremium();
+        }
+
         if (result.errors.length > 0) {
           // Cycle partiel : on ne marque pas le sync comme à jour, pour que le
           // prochain AppState → active (ou retour réseau) relance un cycle

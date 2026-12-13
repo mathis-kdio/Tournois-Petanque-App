@@ -992,6 +992,11 @@ describe('syncEngine', () => {
       const result = await pull({ userId: USER_ID });
 
       expect(result.pulled).toBe(0);
+      // Le refus est remonté à l'appelant (l'UI réaligne son état premium).
+      expect(result.premiumRequired).toBe(true);
+      expect(result.errors).toEqual([
+        expect.stringContaining('abonnement Premium requis'),
+      ]);
       // Aucun upsert de sync_state : le curseur reste inchangé.
       expect(mockDb.insert).not.toHaveBeenCalled();
     });
@@ -1217,6 +1222,55 @@ describe('syncEngine', () => {
 
       const result = await syncCycle({ userId: USER_ID });
 
+      expect(result.errors).toHaveLength(0);
+    });
+  });
+
+  describe('syncCycle (refus premium)', () => {
+    it('remonte premiumRequired quand le push est refusé par la policy RLS', async () => {
+      // Ordre des selects : 1 sync_state (pull), 1 sync_state (push), puis les
+      // 9 tables de l'outbox — la 3e requête est la première table.
+      let call = 0;
+      mockSelectWhereFn.mockImplementation(async () => {
+        call++;
+        if (call === 3) return [makeRow({ id: 'a' })];
+        return [];
+      });
+      mockUpsert.mockRejectedValue({
+        code: '42501',
+        message:
+          'new row violates row-level security policy for table "joueurs"',
+      });
+
+      const result = await syncCycle({ userId: USER_ID });
+
+      expect(result.premiumRequired).toBe(true);
+      expect(result.errors).toEqual([
+        expect.stringContaining('abonnement Premium requis'),
+      ]);
+      expect(result.accountDeleted).toBe(false);
+    });
+
+    it('remonte premiumRequired quand le pull revient vide et que le serveur dit non abonné', async () => {
+      mockSelectWhereFn.mockResolvedValue([]);
+      setupSelectRemoteAlwaysEmpty();
+      mockRpc.mockResolvedValue({ data: false, error: null });
+
+      const result = await syncCycle({ userId: USER_ID });
+
+      expect(result.premiumRequired).toBe(true);
+      expect(result.errors).toEqual([
+        expect.stringContaining('abonnement Premium requis'),
+      ]);
+    });
+
+    it('ne remonte pas premiumRequired quand le cycle se passe bien', async () => {
+      mockSelectWhereFn.mockResolvedValue([]);
+      setupSelectRemoteAlwaysEmpty();
+
+      const result = await syncCycle({ userId: USER_ID });
+
+      expect(result.premiumRequired).toBe(false);
       expect(result.errors).toHaveLength(0);
     });
   });

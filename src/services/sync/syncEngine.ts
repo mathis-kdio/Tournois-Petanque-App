@@ -40,6 +40,13 @@ export interface SyncResult {
    * pourront jamais être synchronisées.
    */
   accountDeleted?: boolean;
+  /**
+   * Vrai si le serveur a refusé le cycle faute d'abonnement Premium : push
+   * refusé par la policy RLS, ou pull revenu vide alors que `is_premium()`
+   * répond false (un SELECT refusé par RLS ne produit pas d'erreur). Permet à
+   * l'UI de réaligner son état premium sur celui du serveur.
+   */
+  premiumRequired?: boolean;
 }
 
 export interface SyncEngineOptions {
@@ -182,14 +189,18 @@ const PULL_CURSOR_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1_000;
  * Verrouillé par le même mutex que syncCycle : retourne immédiatement si une
  * opération de sync est déjà en cours.
  */
-export async function push(
-  options: SyncEngineOptions,
-): Promise<{ pushed: number; errors: string[]; accountDeleted: boolean }> {
+export async function push(options: SyncEngineOptions): Promise<{
+  pushed: number;
+  errors: string[];
+  accountDeleted: boolean;
+  premiumRequired: boolean;
+}> {
   if (!acquireLock()) {
     return {
       pushed: 0,
       errors: ['Sync already running'],
       accountDeleted: false,
+      premiumRequired: false,
     };
   }
   try {
@@ -268,9 +279,12 @@ async function isServerPremiumActive(): Promise<boolean | undefined> {
  *     restera synced = false et sera repoussée) ;
  *  5. échec → retry avec backoff exponentiel (max maxRetries tentatives).
  */
-async function runPush(
-  options: SyncEngineOptions,
-): Promise<{ pushed: number; errors: string[]; accountDeleted: boolean }> {
+async function runPush(options: SyncEngineOptions): Promise<{
+  pushed: number;
+  errors: string[];
+  accountDeleted: boolean;
+  premiumRequired: boolean;
+}> {
   const { userId, batchSize = 200, maxRetries = 5 } = options;
   const db = getDrizzleDb();
   let pushed = 0;
@@ -416,7 +430,7 @@ async function runPush(
     if (accountDeleted || premiumRequired) break;
   }
 
-  return { pushed, errors, accountDeleted };
+  return { pushed, errors, accountDeleted, premiumRequired };
 }
 
 // ─── Pull ────────────────────────────────────────────────────────────────────
@@ -444,7 +458,7 @@ async function runPush(
  */
 export async function pull(
   options: SyncEngineOptions,
-): Promise<{ pulled: number; errors: string[] }> {
+): Promise<{ pulled: number; errors: string[]; premiumRequired?: boolean }> {
   if (!acquireLock()) {
     return { pulled: 0, errors: ['Sync already running'] };
   }
@@ -461,7 +475,7 @@ export async function pull(
  */
 async function runPull(
   options: SyncEngineOptions,
-): Promise<{ pulled: number; errors: string[] }> {
+): Promise<{ pulled: number; errors: string[]; premiumRequired: boolean }> {
   const { userId, batchSize = 200, onProgress } = options;
   const db = getDrizzleDb();
   const errors: string[] = [];
@@ -520,7 +534,7 @@ async function runPull(
     } catch (err) {
       // Tout ou rien : on n'applique rien, le curseur n'avance pas.
       errors.push(`Pull ${tableName}: ${errorMessage(err)}`);
-      return { pulled: 0, errors };
+      return { pulled: 0, errors, premiumRequired: false };
     }
 
     for (const remoteRow of rows) {
@@ -537,23 +551,27 @@ async function runPull(
 
   // ─── Phase 2 : application locale + curseur, une seule transaction ────────
   if (fetched.length === 0) {
+    // Un refus de lecture par la policy premium_required ne renvoie pas
+    // d'erreur : le SELECT réussit avec 0 ligne, indiscernable d'un compte
+    // vide. On interroge donc le statut serveur une seule fois ici, pour deux
+    // décisions : remonter le refus à l'UI, et ne pas avancer le curseur (il
+    // sauterait définitivement la fenêtre non lue).
+    const premiumActive = await isServerPremiumActive();
+    if (premiumActive === false) {
+      errors.push('Pull: abonnement Premium requis (statut serveur)');
+      return { pulled: 0, errors, premiumRequired: true };
+    }
+
     // Même sans ligne reçue, un pull complet forcé (curseur > 30 jours) doit
     // faire avancer le curseur stocké (base serveur : local + clockOffset) :
     // sinon, avec un compte distant vide, chaque cycle referait un pull
     // complet inutile indéfiniment.
-    //
-    // Un refus de lecture par la policy premium_required renvoie lui aussi
-    // 0 ligne : avancer le curseur sauterait définitivement la fenêtre. On ne
-    // l'avance donc que si l'abonnement n'est pas explicitement inactif.
     if (cursorTooOld) {
-      const premiumActive = await isServerPremiumActive();
-      if (premiumActive !== false) {
-        await upsertSyncState(db, userId, {
-          lastPulledAt: Date.now() + clockOffset,
-        });
-      }
+      await upsertSyncState(db, userId, {
+        lastPulledAt: Date.now() + clockOffset,
+      });
     }
-    return { pulled: 0, errors };
+    return { pulled: 0, errors, premiumRequired: false };
   }
 
   // Le driver expo-sqlite de Drizzle n'accepte que des transactions
@@ -696,10 +714,10 @@ async function runPull(
     });
   } catch (err) {
     errors.push(`Pull apply: ${errorMessage(err)}`);
-    return { pulled: 0, errors };
+    return { pulled: 0, errors, premiumRequired: false };
   }
 
-  return { pulled: applied, errors };
+  return { pulled: applied, errors, premiumRequired: false };
 }
 
 // ─── Cycle complet ───────────────────────────────────────────────────────────
@@ -717,6 +735,7 @@ export async function syncCycle(
       pulled: 0,
       errors: ['Sync already running'],
       accountDeleted: false,
+      premiumRequired: false,
     };
   }
 
@@ -737,6 +756,9 @@ export async function syncCycle(
       pulled: pullResult.pulled,
       errors: [...pullResult.errors, ...pushResult.errors],
       accountDeleted: pushResult.accountDeleted,
+      // Refus premium vu par l'une ou l'autre des deux phases : le serveur est
+      // la seule source de vérité, l'UI doit réaligner son état dessus.
+      premiumRequired: pullResult.premiumRequired || pushResult.premiumRequired,
     };
   } finally {
     isSyncing = false;
