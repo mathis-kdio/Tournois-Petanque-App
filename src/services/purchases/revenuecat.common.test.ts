@@ -59,6 +59,16 @@ describe('createRevenueCat', () => {
     expect(calls).toEqual(['setLogLevel', 'configure', 'getCustomerInfo']);
   });
 
+  it('renvoie le customerInfo du compte rattaché par logIn', async () => {
+    const { module, Purchases } = makeSdk();
+    const rc = create({ loadSdk: async () => module });
+
+    await expect(rc.loginRevenueCat('u1')).resolves.toEqual({
+      entitlements: { active: {} },
+    });
+    expect(Purchases.logIn).toHaveBeenCalledWith('u1');
+  });
+
   it("n'appelle jamais le SDK quand la clé API manque", async () => {
     const { calls, module } = makeSdk();
     const loadSdk = jest.fn(async () => module);

@@ -1,4 +1,5 @@
 import {
+  applyLoginCustomerInfo,
   refreshPremium,
   resetPremium,
 } from '@/services/purchases/premiumStore';
@@ -21,8 +22,14 @@ import {
 /** Rattache le SDK RevenueCat au compte et publie l'état dans `sessionLink`. */
 const linkRevenueCat = (userId: string | undefined) =>
   userId
-    ? revenueCat.loginRevenueCat(userId).then(() => {
+    ? revenueCat.loginRevenueCat(userId).then((customerInfo) => {
         markSessionLinked(userId);
+        if (customerInfo) {
+          // Le SDK renvoie l'état du compte qui vient d'être rattaché :
+          // application directe, sans relecture réseau (revue #2).
+          applyLoginCustomerInfo(customerInfo);
+          return;
+        }
         return refreshPremium();
       })
     : revenueCat.logoutRevenueCat().then(() => {

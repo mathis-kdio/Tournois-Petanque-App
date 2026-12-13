@@ -1,6 +1,11 @@
 import { act, renderHook } from '@testing-library/react-native';
 import type { CustomerInfo } from 'react-native-purchases';
-import { applyCustomerInfo, usePremiumState } from './premiumStore';
+import {
+  applyCustomerInfo,
+  applyLoginCustomerInfo,
+  resetPremium,
+  usePremiumState,
+} from './premiumStore';
 
 jest.mock('./revenuecat', () => ({
   revenueCat: {
@@ -36,5 +41,19 @@ describe('usePremiumState', () => {
       applyCustomerInfo(inactiveInfo);
     });
     expect(result.current.isPremium).toBe(false);
+  });
+
+  it('referme le chargement quand le logIn fournit le customerInfo', async () => {
+    const { result } = await renderHook(() => usePremiumState());
+
+    await act(async () => {
+      resetPremium();
+    });
+    expect(result.current).toEqual({ isPremium: false, isLoading: true });
+
+    await act(async () => {
+      applyLoginCustomerInfo(activeInfo);
+    });
+    expect(result.current).toEqual({ isPremium: true, isLoading: false });
   });
 });

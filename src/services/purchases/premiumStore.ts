@@ -60,16 +60,36 @@ export function applyCustomerInfo(info: CustomerInfo): boolean {
   return isPremium;
 }
 
+/**
+ * Époque de l'identité premium : incrémentée à chaque changement de compte ou
+ * `logIn` appliqué. Une lecture commencée sous une époque antérieure n'écrit
+ * plus l'état.
+ */
+let epoch = 0;
+
+let inFlightRefresh: Promise<void> | null = null;
+
 export function resetPremium(): void {
+  // Invalide la lecture en vol **et** la déduplication : sinon le refresh qui
+  // suit `logIn` réutiliserait la promesse anonyme.
+  epoch += 1;
+  inFlightRefresh = null;
   patch({
     isPremium: false,
     isLoading: revenueCat.isPurchasesConfigured(),
   });
 }
 
-let inFlightRefresh: Promise<void> | null = null;
+/** Applique le `customerInfo` de `Purchases.logIn`, sans relecture réseau. */
+export function applyLoginCustomerInfo(info: CustomerInfo): boolean {
+  epoch += 1;
+  inFlightRefresh = null;
+  const isPremium = applyCustomerInfo(info);
+  setLoading(false);
+  return isPremium;
+}
 
-async function doRefreshPremium(): Promise<void> {
+async function doRefreshPremium(epochAtStart: number): Promise<void> {
   if (!revenueCat.isPurchasesConfigured()) {
     setPremium(false);
     setLoading(false);
@@ -78,20 +98,28 @@ async function doRefreshPremium(): Promise<void> {
   setLoading(true);
   try {
     const info = await revenueCat.getCustomerInfo();
-    if (info) {
+    // Lecture démarrée sous une autre époque : autre compte ou état anonyme du
+    // démarrage, elle n'écrase rien et ne referme pas le chargement courant.
+    if (info && epochAtStart === epoch) {
       applyCustomerInfo(info);
     }
   } catch (e) {
     console.warn('[premium] refresh error', e);
   } finally {
-    setLoading(false);
+    if (epochAtStart === epoch) {
+      setLoading(false);
+    }
   }
 }
 
 export function refreshPremium(): Promise<void> {
   if (!inFlightRefresh) {
-    inFlightRefresh = doRefreshPremium().finally(() => {
-      inFlightRefresh = null;
+    const epochAtStart = epoch;
+    inFlightRefresh = doRefreshPremium(epochAtStart).finally(() => {
+      // Libère la place seulement si aucune nouvelle époque n'a repris la main.
+      if (epochAtStart === epoch) {
+        inFlightRefresh = null;
+      }
     });
   }
   return inFlightRefresh;

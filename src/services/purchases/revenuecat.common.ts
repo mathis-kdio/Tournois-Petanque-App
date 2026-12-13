@@ -114,9 +114,15 @@ export function createRevenueCat(deps: RevenueCatDeps) {
    * Rattache le SDK au compte connecté. Tout achat doit suivre ce `logIn` :
    * l'`app_user_id` doit être l'uuid Supabase pour que le webhook écrive
    * `profiles.is_premium` (docs/plan-revenuecat.md § 0).
+   *
+   * Retourne le `customerInfo` du compte rattaché, déjà à jour : l'appelant peut
+   * l'appliquer sans relecture réseau (`undefined` = SDK non configuré).
    */
-  async function loginRevenueCat(userId: string): Promise<void> {
-    await withPurchases((Purchases) => Purchases.logIn(userId));
+  async function loginRevenueCat(
+    userId: string,
+  ): Promise<CustomerInfo | undefined> {
+    const result = await withPurchases((Purchases) => Purchases.logIn(userId));
+    return result?.customerInfo;
   }
 
   async function logoutRevenueCat(): Promise<void> {
