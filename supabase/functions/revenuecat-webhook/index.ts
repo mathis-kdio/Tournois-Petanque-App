@@ -133,11 +133,20 @@ export async function handle(req: Request): Promise<Response> {
     return json({ error: error.message }, 500);
   }
 
+  // `no_profile` n'est pas un cas nominal (le profil est créé à l'inscription) :
+  // répondre 200 ferait perdre l'octroi, RevenueCat ne rejouant pas l'événement
+  // avant le prochain RENEWAL. Un 5xx déclenche ses tentatives.
+  if (data === 'no_profile') {
+    console.error('[revenuecat-webhook] profil inconnu', appUserId);
+    return json({ received: true, type, outcome: data }, 500);
+  }
+
   return json({
     received: true,
     type,
     isPremium: isPremium ?? null,
-    applied: data === true,
+    outcome: data,
+    applied: data === 'applied',
   });
 }
 
