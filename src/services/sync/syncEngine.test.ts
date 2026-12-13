@@ -236,6 +236,25 @@ describe('syncEngine', () => {
       expect(result.errors[0]).toContain('Network error');
     });
 
+    it('arrête tout le push au premier refus premium (42501)', async () => {
+      mockSelectWhereFn.mockImplementation(async function () {
+        const idx = mockSelectWhereFn.mock.calls.length - 1;
+        // Deux tables avec des lignes : sync_state d'abord, puis les deux.
+        if (idx === 1 || idx === 2) return [makeRow({ id: `r${idx}` })];
+        return [];
+      });
+      mockUpsert.mockRejectedValue({ code: '42501' });
+
+      const result = await push({ userId: USER_ID });
+
+      expect(result.pushed).toBe(0);
+      expect(result.errors).toEqual([
+        expect.stringContaining('abonnement Premium requis'),
+      ]);
+      // Une seule table tentée : le refus vaut pour toutes.
+      expect(mockUpsert).toHaveBeenCalledTimes(1);
+    });
+
     it("ne marque PAS synced=true si le serveur a ignoré l'écriture (LWW, ligne distante inchangée)", async () => {
       // Ligne locale récente (2026-01-01) mais le serveur renvoie une ligne
       // inchangée (server_updated_at ET updated_at anciens) : le trigger LWW

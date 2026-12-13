@@ -268,6 +268,7 @@ async function runPush(
   let pushed = 0;
   const errors: string[] = [];
   let accountDeleted = false;
+  let premiumRequired = false;
 
   // clockOffset (serverNow - localNow) : pour comparer un timestamp serveur à
   // un updatedAt local, on ramène le local en base serveur (local + offset).
@@ -364,7 +365,9 @@ async function runPush(
             break;
           }
           if (isPremiumRequiredError(err)) {
-            // Refus définitif et identique pour toutes les tables : arrêter.
+            // Refus définitif et identique pour toutes les tables : arrêter
+            // tout le push, pas seulement les tentatives de cette table.
+            premiumRequired = true;
             errors.push(
               `Push ${tableName}: abonnement Premium requis pour synchroniser`,
             );
@@ -377,7 +380,7 @@ async function runPush(
           }
         }
       }
-      if (accountDeleted) break;
+      if (accountDeleted || premiumRequired) break;
 
       if (pushedIds.length > 0) {
         // Marquer synced uniquement si la ligne n'a pas été réécrite par
@@ -400,6 +403,9 @@ async function runPush(
         pushed += pushedIds.length;
       }
     }
+    // Refus global (compte supprimé, abonnement requis) : inutile d'ouvrir les
+    // tables suivantes, elles échoueraient à l'identique.
+    if (accountDeleted || premiumRequired) break;
   }
 
   return { pushed, errors, accountDeleted };
