@@ -12,14 +12,30 @@ const AutoSyncToggle = () => {
   const { isPremium, guard } = usePremiumAccess();
   const { enabled, isLoading, toggle } = useAutoSyncEnabled();
 
-  // Ligne verrouillée : le press ouvre le paywall (le switch reste désactivé).
+  // Ligne verrouillée : le press ouvre le paywall ; sinon il bascule le réglage.
   const locked = !isPremium;
+  const canToggle = !locked && !isLoading;
+
+  const onPress = () => {
+    if (!guard()) {
+      return;
+    }
+    if (!canToggle) {
+      return;
+    }
+    void toggle(enabled !== true);
+  };
 
   return (
     <Pressable
-      onPress={guard}
-      accessibilityRole="button"
+      onPress={onPress}
+      accessibilityRole="switch"
       accessibilityLabel={t('sync_auto_titre')}
+      accessibilityState={{
+        checked: !locked && enabled === true,
+        disabled: !canToggle,
+      }}
+      accessibilityHint={locked ? t('sync_auto_premium') : undefined}
     >
       <HStack className="m-2 items-center justify-between">
         <HStack className="items-center">
@@ -42,7 +58,8 @@ const AutoSyncToggle = () => {
         <StyledSwitch
           value={!locked && enabled === true}
           onValueChange={toggle}
-          disabled={locked || isLoading}
+          disabled={!canToggle}
+          accessible={false}
           thumbColor={'#ffffff'}
           activeThumbColor={'#ffffff'}
           ios_backgroundColor={'#ffffff'}
