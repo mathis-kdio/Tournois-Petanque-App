@@ -37,6 +37,8 @@ export type RevenueCatEntitlement = {
 export type RevenueCatEvent = {
   type?: string;
   app_user_id?: string;
+  /** `'SANDBOX'` | `'PRODUCTION'` dans les payloads réels. */
+  environment?: string | null;
   event_timestamp_ms?: number | string | null;
   expiration_at_ms?: number | string | null;
   entitlement_id?: string | null;
@@ -121,6 +123,15 @@ function eventEntitlementIds(event: RevenueCatEvent): string[] {
 export function analyseEvent(
   event: RevenueCatEvent | undefined,
 ): EventAnalysis {
+  // Garde d'environnement, avant tout le reste : un achat sandbox (recette
+  // TestFlight, testeurs internes) ne doit jamais accorder le premium réel. Le
+  // champ est absent des payloads de test : la garde est alors inerte, et un
+  // payload réel qui l'omettrait est traité comme la production (comportement
+  // antérieur).
+  if (event?.environment && event.environment !== 'PRODUCTION') {
+    return { skipped: 'environment ' + event.environment };
+  }
+
   const eventAt = toIso(event?.event_timestamp_ms) ?? null;
 
   // Fail-closed : un payload qui ne cite pas l'entitlement premium ne l'accorde

@@ -110,6 +110,43 @@ describe('analyseEvent - mapping des types', () => {
   });
 });
 
+describe('analyseEvent - environnement', () => {
+  const granted = {
+    isPremium: true,
+    expiresAt: undefined,
+    eventAt: null,
+  };
+  const premiumEvent: RevenueCatEvent = {
+    type: 'RENEWAL',
+    entitlement_ids: ['premium'],
+  };
+
+  it('ignore un event venu du sandbox', () => {
+    expect(analyseEvent({ ...premiumEvent, environment: 'SANDBOX' })).toEqual({
+      skipped: 'environment SANDBOX',
+    });
+  });
+
+  it('refuse le sandbox avant même la garde d entitlement', () => {
+    expect(analyseEvent({ type: 'RENEWAL', environment: 'SANDBOX' })).toEqual({
+      skipped: 'environment SANDBOX',
+    });
+  });
+
+  it('applique un event de production', () => {
+    expect(
+      analyseEvent({ ...premiumEvent, environment: 'PRODUCTION' }),
+    ).toEqual(granted);
+  });
+
+  it('applique un event sans champ environment', () => {
+    expect(analyseEvent(premiumEvent)).toEqual(granted);
+    expect(analyseEvent({ ...premiumEvent, environment: null })).toEqual(
+      granted,
+    );
+  });
+});
+
 describe('analyseEvent - priorité a entitlements', () => {
   it('lit is_active et expires_date de l entitlement premium', () => {
     const event: RevenueCatEvent = {
