@@ -53,7 +53,7 @@ export function useWebPurchaseRedemption() {
         return; // pas un lien de redemption : URL intacte, rien à signaler
       }
       if (outcome === 'redeemed') {
-        refreshPremium();
+        void refreshPremium();
       } else if (outcome === 'retryable') {
         // Échec transitoire : l'URL reste intacte et la garde est rouverte,
         // sinon plus aucun essai n'est possible dans la session (le lien de
