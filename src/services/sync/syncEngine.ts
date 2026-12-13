@@ -217,12 +217,20 @@ function isAccountDeletedError(err: unknown): boolean {
 
 /**
  * Refus de la policy RLS `premium_required` (code 42501) : inutile de réessayer
- * avec backoff, le refus est définitif. 42501 est le code générique
- * `insufficient_privilege` : il couvre aussi un GRANT manquant, mais RLS ne
- * nomme pas la policy dans l'erreur, donc on ne peut pas discriminer.
+ * avec backoff, le refus est définitif.
+ *
+ * 42501 est le code générique `insufficient_privilege` : il couvre aussi un
+ * GRANT manquant (erreur de configuration, corrigeable côté serveur), qui ne
+ * doit surtout pas être présenté comme « abonnement requis ». RLS ne nomme pas
+ * la policy, mais Postgres distingue les deux messages : un refus de policy
+ * contient « row-level security », un GRANT manquant « permission denied ».
+ * Sans message (erreur construite à la main, test), on garde le comportement
+ * historique (refus premium).
  */
 function isPremiumRequiredError(err: unknown): boolean {
-  return pgErrorCode(err) === '42501';
+  if (pgErrorCode(err) !== '42501') return false;
+  const message = (err as { message?: string }).message ?? '';
+  return message === '' ? true : /row-level security/i.test(message);
 }
 
 /**

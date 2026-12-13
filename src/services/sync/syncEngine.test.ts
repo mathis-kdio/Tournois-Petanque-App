@@ -255,6 +255,72 @@ describe('syncEngine', () => {
       expect(mockUpsert).toHaveBeenCalledTimes(1);
     });
 
+    it('traite un vrai refus de policy RLS (42501) comme un refus premium', async () => {
+      mockSelectWhereFn.mockImplementation(async function () {
+        const idx = mockSelectWhereFn.mock.calls.length - 1;
+        if (idx === 1 || idx === 2) return [makeRow({ id: `r${idx}` })];
+        return [];
+      });
+      // Message réel de Postgres sur un refus de policy.
+      mockUpsert.mockRejectedValue({
+        code: '42501',
+        message:
+          'new row violates row-level security policy for table "joueurs"',
+      });
+
+      const result = await push({ userId: USER_ID });
+
+      expect(result.pushed).toBe(0);
+      expect(result.errors).toEqual([
+        expect.stringContaining('abonnement Premium requis'),
+      ]);
+      // Refus définitif : aucune tentative supplémentaire, aucune table suivie.
+      expect(mockUpsert).toHaveBeenCalledTimes(1);
+    });
+
+    it('ne traite pas un GRANT manquant (42501 sans RLS) comme un refus premium', async () => {
+      mockSelectWhereFn.mockImplementation(async function () {
+        const idx = mockSelectWhereFn.mock.calls.length - 1;
+        if (idx === 1) return [makeRow({ id: 'a' })];
+        return [];
+      });
+      // Permission manquante côté table : erreur de configuration serveur,
+      // pas un refus d'abonnement — le message doit remonter tel quel.
+      mockUpsert.mockRejectedValue({
+        code: '42501',
+        message: 'permission denied for table joueurs',
+      });
+
+      const result = await push({ userId: USER_ID, maxRetries: 2 });
+
+      expect(result.pushed).toBe(0);
+      expect(result.errors).toEqual([
+        expect.stringContaining('permission denied for table joueurs'),
+      ]);
+      expect(result.errors[0]).not.toContain('Premium');
+    });
+
+    it('ne traite pas une violation de clé étrangère (23503) comme un refus premium', async () => {
+      mockSelectWhereFn.mockImplementation(async function () {
+        const idx = mockSelectWhereFn.mock.calls.length - 1;
+        if (idx === 1) return [makeRow({ id: 'a' })];
+        return [];
+      });
+      mockUpsert.mockRejectedValue({
+        code: '23503',
+        message: 'insert or update violates foreign key constraint',
+      });
+
+      const result = await push({ userId: USER_ID });
+
+      // 23503 = compte auth.users disparu : arrêt immédiat, message dédié.
+      expect(result.accountDeleted).toBe(true);
+      expect(result.errors).toEqual([
+        expect.stringContaining('compte supprimé côté serveur'),
+      ]);
+      expect(result.errors[0]).not.toContain('Premium');
+    });
+
     it("ne marque PAS synced=true si le serveur a ignoré l'écriture (LWW, ligne distante inchangée)", async () => {
       // Ligne locale récente (2026-01-01) mais le serveur renvoie une ligne
       // inchangée (server_updated_at ET updated_at anciens) : le trigger LWW
