@@ -15,10 +15,7 @@ const PaywallScreen = () => {
   }
 
   return (
-    <SafeAreaView
-      edges={['left', 'right']}
-      style={{ flex: 1, backgroundColor: color }}
-    >
+    <SafeAreaView style={{ flex: 1, backgroundColor: color }}>
       <Paywall />
     </SafeAreaView>
   );
