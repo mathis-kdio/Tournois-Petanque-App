@@ -1,5 +1,5 @@
 import { Toast, ToastTitle, useToast } from '@/components/ui/toast';
-import { checkSyncGate } from '@/services/sync/autoSyncSetting';
+import { getIsPremium } from '@/services/purchases/premiumStore';
 import { useSyncRefresh } from '@/services/sync/syncTrigger';
 import NetInfo from '@react-native-community/netinfo';
 import { useState } from 'react';
@@ -25,7 +25,7 @@ export function useManualRefresh() {
   const onRefresh = async () => {
     // Refus premium signalé par un toast et non par une redirection : ce chemin
     // sert au pull-to-refresh natif, où l'action « payer » n'est pas évidente.
-    if (checkSyncGate() === 'premium_required') {
+    if (!getIsPremium()) {
       warn(t('sync_auto_premium'));
       return;
     }

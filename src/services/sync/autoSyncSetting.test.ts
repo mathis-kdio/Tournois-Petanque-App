@@ -8,11 +8,10 @@
 
 import { AUTO_SYNC_ENABLED_KEY } from '@/utils/async-storage/key';
 import {
-  checkSyncGate,
   getAutoSyncEnabled,
   isAutoSyncActive,
+  isSyncAllowed,
   setAutoSyncEnabled,
-  toSyncGate,
 } from './autoSyncSetting';
 
 const asyncStorageStore = new Map<string, string>();
@@ -76,27 +75,22 @@ describe('autoSyncSetting', () => {
     await expect(isAutoSyncActive()).resolves.toBe(false);
   });
 
-  it('toSyncGate : seule définition de la règle', () => {
-    expect(toSyncGate(true)).toBe('allowed');
-    expect(toSyncGate(false)).toBe('premium_required');
-  });
-
-  it('checkSyncGate reflète uniquement le statut premium', () => {
+  it('isSyncAllowed : la synchro suit uniquement le statut premium', () => {
     mockGetIsPremium.mockReturnValue(true);
-    expect(checkSyncGate()).toBe('allowed');
+    expect(isSyncAllowed()).toBe(true);
 
     mockGetIsPremium.mockReturnValue(false);
-    expect(checkSyncGate()).toBe('premium_required');
+    expect(isSyncAllowed()).toBe(false);
   });
 
   it('le réglage auto ne change pas le droit de synchroniser', async () => {
-    // Réglage désactivé : le refresh manuel reste ouvert à un premium…
+    // Réglage désactivé : la synchro manuelle reste ouverte à un premium…
     await setAutoSyncEnabled(false);
     mockGetIsPremium.mockReturnValue(true);
-    expect(checkSyncGate()).toBe('allowed');
+    expect(isSyncAllowed()).toBe(true);
 
-    // …et reste fermé à un non-premium.
+    // …et reste fermée à un non-premium.
     mockGetIsPremium.mockReturnValue(false);
-    expect(checkSyncGate()).toBe('premium_required');
+    expect(isSyncAllowed()).toBe(false);
   });
 });

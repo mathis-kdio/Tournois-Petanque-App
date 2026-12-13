@@ -1,6 +1,6 @@
 import { Pressable } from '@/components/ui/pressable';
 import { useManualRefresh } from '@/hooks/useManualRefresh';
-import { useSyncAccessGuard } from '@/services/sync/useSyncGate';
+import { usePremiumAccess } from '@/services/purchases/usePremiumAccess';
 import FontAwesome from '@react-native-vector-icons/fontawesome';
 
 import { useTranslation } from 'react-i18next';
@@ -8,7 +8,7 @@ import { ActivityIndicator, Platform } from 'react-native';
 
 const SyncRefreshButton = () => {
   const { t } = useTranslation();
-  const guard = useSyncAccessGuard();
+  const { guard } = usePremiumAccess();
   const { refreshing, onRefresh } = useManualRefresh();
 
   const handlePress = () => {

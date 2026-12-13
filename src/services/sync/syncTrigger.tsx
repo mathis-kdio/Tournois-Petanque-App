@@ -26,8 +26,8 @@ import { useAuth } from '@/components/supabase/SessionProvider';
 import { onSyncWrite } from '@/db/sync/writeBus';
 import { usePremium } from '@/services/purchases/premiumStore';
 import {
-  checkSyncGate,
   isAutoSyncActive,
+  isSyncAllowed,
 } from '@/services/sync/autoSyncSetting';
 import { AccountDeletedDialog } from '@/services/sync/components/AccountDeletedDialog';
 import { AdoptionDialog } from '@/services/sync/components/AdoptionDialog';
@@ -128,9 +128,7 @@ export function useSyncTrigger() {
     async (reason: string, trigger: 'auto' | 'manual' = 'auto') => {
       if (!userId) return;
       const allowed =
-        trigger === 'auto'
-          ? await isAutoSyncActive()
-          : checkSyncGate() === 'allowed';
+        trigger === 'auto' ? await isAutoSyncActive() : isSyncAllowed();
       if (!allowed) return;
       // Adoption en attente de choix → suspendre les cycles automatiques
       // (le choix de l'utilisateur déclenchera la synchro adaptée).
@@ -202,8 +200,7 @@ export function useSyncTrigger() {
     let cancelled = false;
 
     (async () => {
-      // Hors premium : ni adoption ni cycle au login.
-      if (checkSyncGate() !== 'allowed') {
+      if (!isPremium) {
         if (!cancelled) setIsRecovering(false);
         return;
       }

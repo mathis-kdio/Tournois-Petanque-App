@@ -19,10 +19,10 @@ jest.mock('@/services/sync/syncTrigger', () => ({
   useSyncRefresh: () => ({ refresh: mockRefresh, isSyncing: false }),
 }));
 
-let mockGate: 'allowed' | 'premium_required' = 'allowed';
+let mockIsPremium = true;
 
-jest.mock('@/services/sync/autoSyncSetting', () => ({
-  checkSyncGate: () => mockGate,
+jest.mock('@/services/purchases/premiumStore', () => ({
+  getIsPremium: () => mockIsPremium,
 }));
 
 jest.mock('@react-native-community/netinfo', () => ({
@@ -40,7 +40,7 @@ describe('useSyncRefreshProps', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockRefresh.mockResolvedValue(undefined);
-    mockGate = 'allowed';
+    mockIsPremium = true;
     Platform.OS = 'android';
   });
 
@@ -60,8 +60,8 @@ describe('useSyncRefreshProps', () => {
     expect(result.current).toEqual({});
   });
 
-  it('gate premium_required : affiche le toast premium et ne lance aucun cycle', async () => {
-    mockGate = 'premium_required';
+  it('hors premium : affiche le toast premium et ne lance aucun cycle', async () => {
+    mockIsPremium = false;
     mockNetInfoFetch.mockResolvedValue({
       isConnected: true,
       isInternetReachable: true,

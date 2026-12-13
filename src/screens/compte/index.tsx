@@ -7,7 +7,7 @@ import { LoaderIcon, LockIcon, TrashIcon } from '@/components/ui/icon';
 import { ScrollView } from '@/components/ui/scroll-view';
 import { VStack } from '@/components/ui/vstack';
 import { checkLogout, logoutAndPurge } from '@/services/sync/syncAccount';
-import { useSyncAccessGuard, useSyncGate } from '@/services/sync/useSyncGate';
+import { usePremiumAccess } from '@/services/purchases/usePremiumAccess';
 import Item from '@components/Item';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
@@ -21,8 +21,7 @@ import { useForceSync } from './hooks/useForceSync';
 const Compte = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const gate = useSyncGate();
-  const guard = useSyncAccessGuard();
+  const { isPremium, guard } = usePremiumAccess();
   const router = useRouter();
 
   const [logoutBlockedOpen, setLogoutBlockedOpen] = useState(false);
@@ -115,7 +114,7 @@ const Compte = () => {
             onPress={forcerSynchronisation}
             isDisabled={!user || actionLoading}
           >
-            <ButtonIcon as={gate === 'allowed' ? LoaderIcon : LockIcon} />
+            <ButtonIcon as={isPremium ? LoaderIcon : LockIcon} />
             <ButtonText className="ml-2">
               {t('forcer_synchronisation')}
             </ButtonText>

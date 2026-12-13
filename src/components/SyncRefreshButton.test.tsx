@@ -7,7 +7,7 @@ const mockGuard = jest.fn();
 
 const mockIcon = { name: '' };
 let mockRefreshing = false;
-let mockGate: 'allowed' | 'premium_required' = 'allowed';
+let mockIsPremium = true;
 
 jest.mock('@/hooks/useManualRefresh', () => ({
   useManualRefresh: () => ({
@@ -16,10 +16,10 @@ jest.mock('@/hooks/useManualRefresh', () => ({
   }),
 }));
 
-// La redirection paywall de la garde est testée dans useSyncGate.test.tsx :
+// La redirection paywall de la garde est testée dans usePremiumAccess.test.tsx :
 // ici seul compte le fait que l'action est refusée ou non.
-jest.mock('@/services/sync/useSyncGate', () => ({
-  useSyncAccessGuard: () => mockGuard,
+jest.mock('@/services/purchases/usePremiumAccess', () => ({
+  usePremiumAccess: () => ({ isPremium: mockIsPremium, guard: mockGuard }),
 }));
 
 jest.mock('react-i18next', () => ({
@@ -40,9 +40,9 @@ describe('SyncRefreshButton', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockRefreshing = false;
-    mockGate = 'allowed';
+    mockIsPremium = true;
     mockIcon.name = '';
-    mockGuard.mockImplementation(() => mockGate === 'allowed');
+    mockGuard.mockImplementation(() => mockIsPremium);
     (Platform as any).OS = 'web';
   });
 
@@ -58,8 +58,8 @@ describe('SyncRefreshButton', () => {
     expect(mockOnRefresh).toHaveBeenCalledTimes(1);
   });
 
-  it('sur web, gate premium_required : la garde bloque le rafraîchissement', async () => {
-    mockGate = 'premium_required';
+  it('sur web, hors premium : la garde bloque le rafraîchissement', async () => {
+    mockIsPremium = false;
     const { getByLabelText } = await render(<SyncRefreshButton />);
 
     fireEvent.press(getByLabelText('rafraichir_donnees'));

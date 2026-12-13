@@ -2,25 +2,22 @@ import { HStack } from '@/components/ui/hstack';
 import { Pressable } from '@/components/ui/pressable';
 import { StyledSwitch } from '@/components/ui/switch/styled-switch';
 import { Text } from '@/components/ui/text';
-import { useSyncAccessGuard, useSyncGate } from '@/services/sync/useSyncGate';
+import { usePremiumAccess } from '@/services/purchases/usePremiumAccess';
 import FontAwesome from '@react-native-vector-icons/fontawesome';
 import { useTranslation } from 'react-i18next';
 import { useAutoSyncEnabled } from '../hooks/useAutoSyncEnabled';
 
 const AutoSyncToggle = () => {
   const { t } = useTranslation();
-  const gate = useSyncGate();
-  const guard = useSyncAccessGuard();
+  const { isPremium, guard } = usePremiumAccess();
   const { enabled, toggle } = useAutoSyncEnabled();
 
   // Ligne verrouillée : le press ouvre le paywall (le switch reste désactivé).
-  const onPress = () => {
-    guard();
-  };
+  const locked = !isPremium;
 
   return (
     <Pressable
-      onPress={onPress}
+      onPress={guard}
       accessibilityRole="button"
       accessibilityLabel={t('sync_auto_titre')}
     >
@@ -34,7 +31,7 @@ const AutoSyncToggle = () => {
           <Text className="text-typography-white text-md">
             {t('sync_auto_titre')}
           </Text>
-          {gate === 'premium_required' && (
+          {locked && (
             <FontAwesome
               name="lock"
               size={14}
@@ -43,9 +40,9 @@ const AutoSyncToggle = () => {
           )}
         </HStack>
         <StyledSwitch
-          value={gate === 'allowed' && enabled}
+          value={!locked && enabled}
           onValueChange={toggle}
-          disabled={gate !== 'allowed'}
+          disabled={locked}
           thumbColor={'#ffffff'}
           activeThumbColor={'#ffffff'}
           ios_backgroundColor={'#ffffff'}
