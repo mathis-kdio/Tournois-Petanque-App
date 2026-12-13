@@ -52,8 +52,9 @@ export function useWebPurchaseRedemption() {
 
       const { outcome, customerInfo } = redemption;
 
-      if (outcome === 'ignored') {
-        return; // pas un lien de redemption : URL intacte, rien à signaler
+      if (outcome === 'ignored' || outcome === 'unconfigured') {
+        // Pas un lien de redemption, ou SDK non configuré : URL intacte.
+        return;
       }
       if (outcome === 'redeemed') {
         // Le SDK vient de fournir l'état : l'appliquer directement évite une

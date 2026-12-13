@@ -28,6 +28,8 @@ interface RevenueCatDeps {
 export type RedemptionOutcome =
   /** Pas un lien de redemption, ou plateforme/configuration sans redemption. */
   | 'ignored'
+  /** Clé API absente : le SDK n'a jamais été configuré, rien n'a été tenté. */
+  | 'unconfigured'
   /** Achat rattaché au compte. */
   | 'redeemed'
   /** Échec transitoire : laisser l'URL intacte pour un nouvel essai. */
@@ -181,12 +183,23 @@ export function createRevenueCat(deps: RevenueCatDeps) {
     if (!deps.supportsWebRedemption) {
       return { outcome: 'ignored' };
     }
+    // Sans clé, `withPurchases` renvoie `undefined`, indistinguable d'un « pas
+    // un lien de redemption » : une clé web oubliée désactivait la redemption
+    // en silence. On tranche donc avant l'appel, avec une trace explicite.
+    if (!apiKey) {
+      console.warn('[RevenueCat] clé API absente');
+      return { outcome: 'unconfigured' };
+    }
     const redemption = await withPurchases(async (Purchases) => {
       const parsed = await Purchases.parseAsWebPurchaseRedemption(url);
       return parsed ? Purchases.redeemWebPurchase(parsed) : null;
     });
-    // `undefined` = clé API absente ; `null` = pas un lien de redemption.
-    if (!redemption) {
+    // `undefined` = `withPurchases` sans clé (garde ci-dessus, par sécurité).
+    if (redemption === undefined) {
+      return { outcome: 'unconfigured' };
+    }
+    // `null` = URL non reconnue comme lien de redemption par le SDK.
+    if (redemption === null) {
       return { outcome: 'ignored' };
     }
     // Le `Record` est exhaustif sur l'enum : pas de branche par défaut à écrire.

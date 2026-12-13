@@ -76,11 +76,26 @@ describe('createRevenueCat', () => {
     await expect(rc.getCustomerInfo()).resolves.toBeUndefined();
     await expect(rc.restorePurchases()).resolves.toBeUndefined();
     await expect(rc.loginRevenueCat('u1')).resolves.toBeUndefined();
-    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toEqual({
-      outcome: 'ignored',
-    });
     expect(loadSdk).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
+  });
+
+  it("signale une clé API absente au lieu d'ignorer la redemption", async () => {
+    const { calls, Purchases, module } = makeSdk();
+    const loadSdk = jest.fn(async () => module);
+    const rc = create({ apiKey: '', loadSdk, supportsWebRedemption: true });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    // Une clé web oubliée ne doit pas ressembler à « pas un lien de redemption ».
+    await expect(
+      rc.redeemWebPurchaseFromUrl('https://app.test/?redemption_token=abc'),
+    ).resolves.toEqual({ outcome: 'unconfigured' });
+
+    expect(warn).toHaveBeenCalledWith('[RevenueCat] clé API absente');
+    expect(Purchases.parseAsWebPurchaseRedemption).not.toHaveBeenCalled();
+    expect(loadSdk).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    warn.mockRestore();
   });
 
   it("n'initialise qu'une seule fois, même avec des appels concurrents", async () => {
