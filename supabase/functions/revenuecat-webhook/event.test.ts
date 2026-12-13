@@ -149,11 +149,24 @@ describe('timingSafeEqual', () => {
 
   it('refuse des chaines de longueurs differentes', () => {
     expect(timingSafeEqual('Bearer secret', 'Bearer secre')).toBe(false);
+    expect(timingSafeEqual('Bearer secre', 'Bearer secret')).toBe(false);
   });
 
   it('refuse des chaines de meme longueur differentes', () => {
     expect(timingSafeEqual('Bearer secret', 'Bearer secreT')).toBe(false);
     expect(timingSafeEqual('Bearer secret', 'Xearer secret')).toBe(false);
+  });
+
+  it('refuse un prefixe commun de longueur differente', () => {
+    // Le bourrage a 0 ne doit pas transformer un prefixe en egalite.
+    expect(timingSafeEqual('Bearer secret', 'Bearer secret ')).toBe(false);
+    expect(timingSafeEqual('Bearer secret ', 'Bearer secret')).toBe(false);
+    expect(timingSafeEqual('Bearer secret', 'Bearer secretXYZ')).toBe(false);
+  });
+
+  it('refuse une chaine vide face a un secret', () => {
+    expect(timingSafeEqual('', 'Bearer secret')).toBe(false);
+    expect(timingSafeEqual('Bearer secret', '')).toBe(false);
   });
 
   it('accepte deux chaines vides', () => {

@@ -84,17 +84,23 @@ export function toIso(value: unknown): string | undefined {
 /**
  * Comparaison à temps constant : `===` sort au premier caractère différent, ce
  * qui permet de mesurer le secret caractère par caractère.
+ *
+ * La longueur n'est pas comparée avant la boucle (`if (a.length !== b.length)
+ * return false`) : un retour anticipé rendrait le coût dépendant de la taille
+ * fournie par l'attaquant. La boucle court sur la longueur maximale, l'octet
+ * manquant valant 0, et l'écart de longueur entre dans `diff`. Le coût est donc
+ * constant à longueur d'entrée fixée et borné par celle du secret (~60 octets
+ * pour un header `Bearer <secret>`) : un corps démesuré est de toute façon
+ * refusé en amont par la garde de taille.
  */
 export function timingSafeEqual(a: string, b: string): boolean {
   const encoder = new TextEncoder();
   const left = encoder.encode(a);
   const right = encoder.encode(b);
-  if (left.length !== right.length) {
-    return false;
-  }
-  let diff = 0;
-  for (let i = 0; i < left.length; i++) {
-    diff |= left[i] ^ right[i];
+  const len = Math.max(left.length, right.length);
+  let diff = left.length ^ right.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (left[i] ?? 0) ^ (right[i] ?? 0);
   }
   return diff === 0;
 }
