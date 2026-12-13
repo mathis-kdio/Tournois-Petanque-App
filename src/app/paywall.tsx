@@ -10,10 +10,6 @@ const PaywallScreen = () => {
   const { theme } = useTheme();
   const color = getThemeColor(theme);
 
-  if (session === undefined) {
-    return null;
-  }
-
   if (!session) {
     return <Redirect href="/connexion" />;
   }
