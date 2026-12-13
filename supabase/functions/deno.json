@@ -1,0 +1,15 @@
+// Configuration Deno des Edge Functions (JSONC : les commentaires sont permis).
+//
+// Ce fichier sert au LSP Deno (types de `Deno.*`, autocomplétion) et à
+// `deno check`, exposé par le script npm `ts:check:functions`. `tsc`, lui, ne
+// peut rien vérifier ici : `index.ts` importe `https://esm.sh/@supabase/...`,
+// une URL que le résolveur TypeScript ne sait pas charger, et les globales
+// `Deno` n'existent pas dans ses libs. Le `tsconfig.json` local qui prétendait
+// le faire ne produisait que 5 erreurs, toutes dues à ces deux limites : il a
+// été supprimé, donc l'effort de vérification passe désormais par `deno check`.
+{
+  "compilerOptions": {
+    "strict": true,
+    "lib": ["deno.ns", "esnext", "dom"]
+  }
+}

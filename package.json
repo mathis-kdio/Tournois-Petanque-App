@@ -15,6 +15,7 @@
     "build-desktop-debug": "npx tauri build -d",
     "build:plugins": "tsc -p tsconfig.plugins.json",
     "ts:check": "tsc",
+    "ts:check:functions": "deno check supabase/functions/revenuecat-webhook/index.ts",
     "lint": "eslint .",
     "prebuild": "npm run build:plugins",
     "test": "jest --runInBand",
