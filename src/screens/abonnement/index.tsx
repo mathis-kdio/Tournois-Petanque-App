@@ -29,16 +29,21 @@ const Abonnement = () => {
     }
     setRestoring(true);
     try {
-      // Le restore applique directement le customerInfo reçu.
-      await restoreAndApply();
+      // Le restore applique directement le customerInfo reçu. Le booléen dit si
+      // un abonnement a été retrouvé : l'App Store exige un retour explicite
+      // quand il n'y a rien à restaurer.
+      if (!(await restoreAndApply())) {
+        Alert.alert(t('restaurer_achats'), t('aucun_abonnement'));
+      }
     } catch (e) {
       Alert.alert(
         t('erreur_inattendue', {
           erreur: e instanceof Error ? e.message : String(e),
         }),
       );
+    } finally {
+      setRestoring(false);
     }
-    setRestoring(false);
   };
 
   return (
