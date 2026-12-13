@@ -41,6 +41,30 @@ synchro à un client qui vient pourtant de payer.
   acceptable **uniquement parce qu'aucun achat anonyme n'existe** : il n'y a
   jamais d'entitlement à rapatrier d'un identifiant anonyme vers un compte.
   Lever cet invariant rendrait le traitement de `TRANSFER` obligatoire.
+- `src/components/supabase/SessionProvider.tsx` ne sollicite le SDK que pour un
+  compte : sans session il ne déconnecte rien au démarrage (le SDK n'est pas
+  encore rattaché) et ne lit pas le statut premium — `settlePremiumLoading()`
+  referme simplement le chargement, `isPremium` reste faux.
+- `src/screens/paywall/index.native.tsx` n'a pas de garde propre : il n'est
+  atteint que par la route `/paywall`, déjà gardée.
+
+### Ce qui exige une session, ce qui reste local
+
+L'application n'est pas fermée aux visiteurs : un tournoi se crée en local
+(SQLite) sans compte. En revanche, tout ce qui touche à l'argent ou au miroir
+distant exige une session Supabase — c'est une **exclusion**, pas un simple
+masquage d'interface :
+
+| Fonctionnalité                    | Sans session | Où la règle est appliquée                                                              |
+| --------------------------------- | ------------ | -------------------------------------------------------------------------------------- |
+| Acheter / restaurer un abonnement | impossible   | `src/app/paywall.tsx` → `Redirect /connexion` ; groupe `/compte` sous `Stack.Protected(!!session)` |
+| Redemption d'un lien web          | en attente   | `sessionLink` publie `not-linked` : URL et jeton conservés jusqu'au `logIn`             |
+| Synchronisation (pull / push)     | impossible   | `SyncTrigger` sort sans `userId` ; les policies RLS ne visent que `authenticated`       |
+| Lecture du statut premium         | aucune       | `SessionProvider` n'appelle le SDK que pour un compte ; sinon `isLoading` se referme sur `isPremium: false` |
+
+Corollaire : aucune branche du code ne doit traiter un « achat anonyme » ni lire
+`customerInfo` sans compte. Un `app_user_id` anonyme ne peut rien accorder et ne
+correspond à aucun `profiles.id`.
 
 ### Si la règle est un jour relâchée
 
@@ -347,8 +371,8 @@ export default function PaywallRoute() {
 
 | Fichier                                            | Modification                                                                                                |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `src/app/_layout.tsx`                              | Ajouter `useEffect(() => initRevenueCat(), [])` dans `RootLayout`                                           |
-| `src/components/supabase/SessionProvider.tsx`      | Dans `onAuthStateChange` : `session?.user` → `loginRevenueCat(session.user.id)`, sinon `logoutRevenueCat()` |
+| `src/app/_layout.tsx`                              | `useEffect(() => initPremiumListener(), [])` dans `RootLayout` (abonne le listener du SDK, ne lit aucun statut) |
+| `src/components/supabase/SessionProvider.tsx`      | Au changement de session : `session?.user` → `loginRevenueCat(...)` puis `applyLoginCustomerInfo` ; sinon **aucun appel SDK**, `markSessionNotLinked()` + `settlePremiumLoading()` |
 | `src/screens/choix-mode-tournoi/index.tsx` (~L232) | `{!isPremium && <AdMobInscriptionsBanner />}`                                                               |
 | `src/screens/choix-type-tournoi/index.tsx` (~L105) | `{!isPremium && <AdMobInscriptionsBanner />}`                                                               |
 | `src/screens/match-detail/index.tsx` (~L262)       | `{!isPremium && <AdMobMatchDetailBanner />}`                                                                |
