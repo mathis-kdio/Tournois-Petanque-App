@@ -20,23 +20,53 @@ import {
   useState,
 } from 'react';
 
-/** Rattache le SDK RevenueCat au compte et publie l'état dans `sessionLink`. */
-const linkRevenueCat = (userId: string | undefined) =>
-  userId
-    ? revenueCat.loginRevenueCat(userId).then((customerInfo) => {
-        markSessionLinked(userId);
-        if (customerInfo) {
-          // Le SDK renvoie l'état du compte qui vient d'être rattaché :
-          // application directe, sans relecture réseau (revue #2).
-          applyLoginCustomerInfo(customerInfo);
-          return;
-        }
-        return refreshPremium();
-      })
-    : revenueCat.logoutRevenueCat().then(() => {
-        markSessionNotLinked();
-        return refreshPremium();
-      });
+/** Sentinelle : aucune session n'a encore été traitée (distinct de `null`). */
+const UNSET = 'unset' as const;
+type LinkedId = string | null | typeof UNSET;
+
+interface LinkParams {
+  userId: string | null;
+  /** Identifiant précédent : sert à décider d'un `logOut` explicite. */
+  previous: LinkedId;
+  isCurrent: () => boolean;
+}
+
+/**
+ * Rattache le SDK RevenueCat au compte et publie l'état dans `sessionLink`.
+ * Chaque `await` est suivi d'un contrôle du jeton : si la session a changé
+ * entre-temps, rien n'est publié.
+ */
+const linkRevenueCat = async ({
+  userId,
+  previous,
+  isCurrent,
+}: LinkParams): Promise<void> => {
+  if (!userId) {
+    await revenueCat.logoutRevenueCat();
+    if (!isCurrent()) return;
+    markSessionNotLinked();
+    return refreshPremium();
+  }
+
+  // Passage direct d'un compte à un autre : sans `logOut`, le SDK conserve
+  // l'identifiant précédent en plus du nouveau.
+  if (previous !== UNSET && previous !== null && previous !== userId) {
+    await revenueCat.logoutRevenueCat();
+    if (!isCurrent()) return;
+  }
+
+  const customerInfo = await revenueCat.loginRevenueCat(userId);
+  if (!isCurrent()) return;
+
+  markSessionLinked(userId);
+  if (customerInfo) {
+    // Le SDK renvoie l'état du compte qui vient d'être rattaché : application
+    // directe, sans relecture réseau (revue #2).
+    applyLoginCustomerInfo(customerInfo);
+    return;
+  }
+  return refreshPremium();
+};
 
 const AuthContext = createContext<{
   session: Session | null | undefined;
@@ -55,23 +85,32 @@ export const AuthProvider = ({ children }: any) => {
   const [session, setSession] = useState<Session | null>();
   const [loading, setLoading] = useState(true);
 
-  const linkedUserId = useRef<string | null | undefined>(undefined);
+  const linkedUserId = useRef<LinkedId>(UNSET);
+  const linkTokenRef = useRef(0);
 
   const linkRevenueCatIfNeeded = (userId: string | undefined) => {
-    if (linkedUserId.current === userId) {
+    const nextId = userId ?? null;
+    if (linkedUserId.current === nextId) {
       return;
     }
+    const previous = linkedUserId.current;
+    linkTokenRef.current += 1;
+    const token = linkTokenRef.current;
+    linkedUserId.current = nextId;
     resetPremium();
-    linkedUserId.current = userId;
-    linkRevenueCat(userId).catch((e) => {
-      if (linkedUserId.current === userId) {
-        linkedUserId.current = undefined;
+    linkRevenueCat({
+      userId: nextId,
+      previous,
+      isCurrent: () => linkTokenRef.current === token,
+    }).catch((e) => {
+      if (linkTokenRef.current === token) {
+        linkedUserId.current = UNSET;
+        // Échec du rattachement : refuser la redemption plutôt que risquer un
+        // achat anonyme, et refermer le chargement (sinon `guard()` laisse tout
+        // passer indéfiniment).
+        markSessionNotLinked();
+        settlePremiumLoading();
       }
-      // Échec du rattachement : refuser la redemption plutôt que risquer un
-      // achat anonyme, et refermer le chargement (sinon `guard()` laisse tout
-      // passer indéfiniment).
-      markSessionNotLinked();
-      settlePremiumLoading();
       console.warn('[RevenueCat] link error', e);
     });
   };
