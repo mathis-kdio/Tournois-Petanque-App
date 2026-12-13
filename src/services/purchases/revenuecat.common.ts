@@ -60,6 +60,21 @@ export function createRevenueCat(deps: RevenueCatDeps) {
     return initPromise;
   }
 
+  /**
+   * Garde commune des API publiques : sans clé API, aucune n'appelle le SDK, et
+   * aucune ne part avant `Purchases.configure()`.
+   */
+  async function withPurchases<T>(
+    fn: (Purchases: PurchasesStatic) => Promise<T>,
+  ): Promise<T | undefined> {
+    if (!apiKey) {
+      return undefined;
+    }
+    await ensureConfigured();
+    const { default: Purchases } = await loadSdk();
+    return fn(Purchases);
+  }
+
   function isPurchasesConfigured(): boolean {
     return !!apiKey;
   }
@@ -80,47 +95,29 @@ export function createRevenueCat(deps: RevenueCatDeps) {
    * l'`app_user_id` doit être l'uuid Supabase pour que le webhook écrive
    * `profiles.is_premium` (docs/plan-revenuecat.md § 0).
    */
-  async function loginRevenueCat(
-    userId: string,
-  ): Promise<CustomerInfo | undefined> {
-    if (!apiKey) {
-      return undefined;
-    }
-    await ensureConfigured();
-    const { default: Purchases } = await loadSdk();
-    const { customerInfo } = await Purchases.logIn(userId);
-    return customerInfo;
+  function loginRevenueCat(userId: string): Promise<CustomerInfo | undefined> {
+    return withPurchases(async (Purchases) => {
+      const { customerInfo } = await Purchases.logIn(userId);
+      return customerInfo;
+    });
   }
 
   async function logoutRevenueCat(): Promise<void> {
-    if (!apiKey) {
-      return;
-    }
-    await ensureConfigured();
-    const { default: Purchases } = await loadSdk();
-    const currentId = await Purchases.getAppUserID();
-    if (currentId.startsWith('$RCAnonymousID')) {
-      return;
-    }
-    await Purchases.logOut();
+    await withPurchases(async (Purchases) => {
+      const currentId = await Purchases.getAppUserID();
+      if (currentId.startsWith('$RCAnonymousID')) {
+        return;
+      }
+      await Purchases.logOut();
+    });
   }
 
-  async function getCustomerInfo(): Promise<CustomerInfo | undefined> {
-    if (!apiKey) {
-      return undefined;
-    }
-    await ensureConfigured();
-    const { default: Purchases } = await loadSdk();
-    return Purchases.getCustomerInfo();
+  function getCustomerInfo(): Promise<CustomerInfo | undefined> {
+    return withPurchases((Purchases) => Purchases.getCustomerInfo());
   }
 
-  async function restorePurchases(): Promise<CustomerInfo | undefined> {
-    if (!apiKey) {
-      return undefined;
-    }
-    await ensureConfigured();
-    const { default: Purchases } = await loadSdk();
-    return deps.restore(Purchases);
+  function restorePurchases(): Promise<CustomerInfo | undefined> {
+    return withPurchases((Purchases) => deps.restore(Purchases));
   }
 
   function addCustomerInfoListener(
@@ -150,17 +147,17 @@ export function createRevenueCat(deps: RevenueCatDeps) {
     };
   }
 
+  /** `null` si l'URL n'est pas un lien de redemption (rien à traiter). */
   async function redeemWebPurchaseFromUrl(url: string) {
-    if (!deps.supportsWebRedemption || !apiKey) {
+    if (!deps.supportsWebRedemption) {
       return null;
     }
-    await ensureConfigured();
-    const { default: Purchases } = await loadSdk();
-    const redemption = await Purchases.parseAsWebPurchaseRedemption(url);
-    if (!redemption) {
-      return null;
-    }
-    return Purchases.redeemWebPurchase(redemption);
+    const result = await withPurchases(async (Purchases) => {
+      const redemption = await Purchases.parseAsWebPurchaseRedemption(url);
+      return redemption ? Purchases.redeemWebPurchase(redemption) : null;
+    });
+    // `undefined` = clé API absente : aucun achat à rattacher.
+    return result ?? null;
   }
 
   return {

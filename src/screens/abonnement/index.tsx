@@ -6,8 +6,11 @@ import { LoaderIcon, StarIcon } from '@/components/ui/icon';
 import { ScrollView } from '@/components/ui/scroll-view';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
-import { usePremium } from '@/services/purchases/premiumStore';
-import { restorePurchases } from '@/services/purchases/revenuecat';
+import {
+  applyCustomerInfo,
+  usePremium,
+} from '@/services/purchases/premiumStore';
+import { revenueCat } from '@/services/purchases/revenuecat';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -31,7 +34,7 @@ const openStoreSubscriptions = () => {
 const Abonnement = () => {
   const { t } = useTranslation();
   const router = useRouter();
-  const { isPremium, isLoading, refresh } = usePremium();
+  const { isPremium, isLoading } = usePremium();
   const [restoring, setRestoring] = useState(false);
 
   const restaurer = async () => {
@@ -40,8 +43,11 @@ const Abonnement = () => {
     }
     setRestoring(true);
     try {
-      await restorePurchases();
-      await refresh();
+      // Le restore renvoie déjà le customerInfo : on l'applique directement.
+      const info = await revenueCat.restorePurchases();
+      if (info) {
+        applyCustomerInfo(info);
+      }
     } catch (e) {
       Alert.alert(
         t('erreur_inattendue', {

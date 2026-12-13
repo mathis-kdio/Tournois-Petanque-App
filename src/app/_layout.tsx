@@ -6,7 +6,7 @@ import {
 } from '@/components/ui/theme-provider/ThemeProvider';
 import { DatabaseInitializer } from '@/db/DatabaseInitializer';
 import { initPremiumListener } from '@/services/purchases/premiumStore';
-import { initRevenueCat } from '@/services/purchases/revenuecat';
+import { revenueCat } from '@/services/purchases/revenuecat';
 import { useWebPurchaseRedemption } from '@/services/purchases/useWebPurchaseRedemption';
 import { SyncTrigger } from '@/services/sync/syncTrigger';
 import '@/navigation/gesture-handler'; //https://reactnavigation.org/docs/stack-navigator/
@@ -85,7 +85,7 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    initRevenueCat();
+    revenueCat.initRevenueCat();
     initPremiumListener();
   }, []);
 

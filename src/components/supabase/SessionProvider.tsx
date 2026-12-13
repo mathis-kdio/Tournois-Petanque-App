@@ -1,8 +1,5 @@
 import { refreshPremium } from '@/services/purchases/premiumStore';
-import {
-  loginRevenueCat,
-  logoutRevenueCat,
-} from '@/services/purchases/revenuecat';
+import { revenueCat } from '@/services/purchases/revenuecat';
 import {
   markSessionLinked,
   markSessionNotLinked,
@@ -21,11 +18,11 @@ import {
 /** Rattache le SDK RevenueCat au compte et publie l'état dans `sessionLink`. */
 const linkRevenueCat = (userId: string | undefined) =>
   userId
-    ? loginRevenueCat(userId).then(() => {
+    ? revenueCat.loginRevenueCat(userId).then(() => {
         markSessionLinked(userId);
         return refreshPremium();
       })
-    : logoutRevenueCat().then(() => {
+    : revenueCat.logoutRevenueCat().then(() => {
         markSessionNotLinked();
         return refreshPremium();
       });

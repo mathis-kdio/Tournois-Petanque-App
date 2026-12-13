@@ -14,16 +14,8 @@ const loadSdk = async (): Promise<
   Pick<typeof import('react-native-purchases'), 'default' | 'LOG_LEVEL'>
 > => ({ default: Purchases, LOG_LEVEL });
 
-export const {
-  isPurchasesConfigured,
-  initRevenueCat,
-  loginRevenueCat,
-  logoutRevenueCat,
-  getCustomerInfo,
-  restorePurchases,
-  addCustomerInfoListener,
-  redeemWebPurchaseFromUrl,
-} = createRevenueCat({
+/** API RevenueCat de la plateforme native (SDK importé statiquement). */
+export const revenueCat = createRevenueCat({
   apiKey: API_KEY,
   loadSdk,
   restore: (P) => P.restorePurchases(),

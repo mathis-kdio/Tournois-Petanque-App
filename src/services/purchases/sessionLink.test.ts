@@ -15,61 +15,24 @@ function freshModule(): SessionLinkModule {
 }
 
 describe('sessionLink', () => {
-  it("reste en attente tant que SessionProvider n'a rien publié", async () => {
-    const { whenSessionLinked } = freshModule();
+  it("publie l'état courant dès l'abonnement (pending au démarrage)", () => {
+    const { subscribeSessionLink } = freshModule();
+    const statuses: string[] = [];
 
-    // Aucun timeout utile : on renonce et l'appelant refusera la redemption.
-    await expect(whenSessionLinked(5)).resolves.toEqual({ status: 'pending' });
+    subscribeSessionLink((s) => statuses.push(s.status));
+
+    // Pas de « lire puis s'abonner » : la course entre les deux disparaît.
+    expect(statuses).toEqual(['pending']);
   });
 
-  it('résout immédiatement quand le SDK est déjà rattaché', async () => {
-    const { markSessionLinked, whenSessionLinked } = freshModule();
+  it('publie immédiatement un rattachement déjà effectué', () => {
+    const { markSessionLinked, subscribeSessionLink } = freshModule();
     markSessionLinked('user-1');
+    const received: unknown[] = [];
 
-    await expect(whenSessionLinked()).resolves.toEqual({
-      status: 'linked',
-      userId: 'user-1',
-    });
-  });
+    subscribeSessionLink((s) => received.push(s));
 
-  it("résout l'attente en cours dès que le rattachement aboutit (course redemption/logIn)", async () => {
-    const { markSessionLinked, whenSessionLinked } = freshModule();
-
-    // La redemption attend ici…
-    const waiting = whenSessionLinked(50);
-    // …et SessionProvider publie le rattachement juste après.
-    markSessionLinked('user-2');
-
-    await expect(waiting).resolves.toEqual({
-      status: 'linked',
-      userId: 'user-2',
-    });
-  });
-
-  it("résout 'not-linked' quand il n'y a pas de session", async () => {
-    const { markSessionNotLinked, whenSessionLinked } = freshModule();
-
-    const waiting = whenSessionLinked(50);
-    markSessionNotLinked();
-
-    await expect(waiting).resolves.toEqual({ status: 'not-linked' });
-  });
-
-  it('ignore un rattachement tardif une fois la promesse résolue', async () => {
-    const { markSessionLinked, whenSessionLinked } = freshModule();
-
-    const waiting = whenSessionLinked(5);
-    await expect(waiting).resolves.toEqual({ status: 'pending' });
-
-    // Un logIn qui arrive après coup ne doit pas ressusciter l'attente échue.
-    markSessionLinked('late');
-    await expect(waiting).resolves.toEqual({ status: 'pending' });
-
-    // Mais l'état est bien publié pour les appels suivants.
-    await expect(whenSessionLinked()).resolves.toEqual({
-      status: 'linked',
-      userId: 'late',
-    });
+    expect(received).toEqual([{ status: 'linked', userId: 'user-1' }]);
   });
 
   it("notifie les abonnés à chaque changement d'état", () => {
@@ -83,7 +46,7 @@ describe('sessionLink', () => {
     unsubscribe();
     markSessionLinked('user-5'); // après désabonnement : ignoré
 
-    expect(statuses).toEqual(['linked', 'not-linked']);
+    expect(statuses).toEqual(['pending', 'linked', 'not-linked']);
   });
 
   it('permet à la redemption de repartir quand la session arrive après coup', () => {

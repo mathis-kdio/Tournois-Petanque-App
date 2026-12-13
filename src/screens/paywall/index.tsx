@@ -1,9 +1,9 @@
-import { isPurchasesConfigured } from '@/services/purchases/revenuecat';
-import WebPaywall from './components/WebPaywall';
+import { revenueCat } from '@/services/purchases/revenuecat';
 import AchatIndisponible from './components/AchatIndisponible';
+import WebPaywall from './components/WebPaywall';
 
 const Paywall = () => {
-  if (!isPurchasesConfigured()) {
+  if (!revenueCat.isPurchasesConfigured()) {
     return <AchatIndisponible />;
   }
 

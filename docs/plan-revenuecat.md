@@ -6,6 +6,82 @@
 
 ---
 
+## 0. Invariant : aucun achat anonyme
+
+**Règle** : tout achat (iOS, Android, web) est effectué par un utilisateur
+authentifié. Le paywall est inaccessible sans session Supabase.
+
+### Pourquoi
+
+RevenueCat identifie l'acheteur par un `app_user_id`. Dans cette application, il
+est fixé à l'identifiant Supabase de l'utilisateur :
+
+| Étape                                  | Valeur                                       |
+| -------------------------------------- | -------------------------------------------- |
+| Session restaurée (`SessionProvider`)  | `Purchases.logIn(session.user.id)`           |
+| `app_user_id` RevenueCat               | `auth.users.id` (uuid)                       |
+| Clé écrite par le webhook              | `profiles.id` (uuid, FK → `auth.users.id`)   |
+| Lu par la barrière RLS                 | `public.is_premium()` sur `auth.uid()`       |
+
+Sans session, RevenueCat génère un `app_user_id` anonyme
+(`$RCAnonymousID:...`). Cet identifiant n'a **aucune** correspondance possible
+avec `profiles.id` : le webhook ne peut pas répercuter le statut, et la policy
+`premium_required` (migration `0005_premium_gate.sql`) refuserait ensuite la
+synchro à un client qui vient pourtant de payer.
+
+### Conséquences sur le code
+
+- `src/app/paywall.tsx` redirige vers `/connexion` quand `session` est absente :
+  c'est **l'application de la règle**, pas une commodité. La route est racine,
+  donc en dehors du `Stack.Protected` du groupe `/compte`.
+- La vérification `UUID_RE` du webhook est un **filet de sécurité** (événement de
+  test du dashboard, événement émis avant `logIn`, rejeu historique), pas un cas
+  nominal : en fonctionnement normal `app_user_id` est toujours un uuid.
+- `TRANSFER` et `SUBSCRIBER_ALIAS` restent sans effet sur le miroir. C'est
+  acceptable **uniquement parce qu'aucun achat anonyme n'existe** : il n'y a
+  jamais d'entitlement à rapatrier d'un identifiant anonyme vers un compte.
+  Lever cet invariant rendrait le traitement de `TRANSFER` obligatoire.
+
+### Si la règle est un jour relâchée
+
+Autoriser un achat avant connexion (paywall accessible hors session, achat
+direct depuis le paywall web) impose de traiter `TRANSFER` : résoudre
+`transferred_to[]` via l'API RevenueCat
+(`GET /v1/subscribers/{app_user_id}`) puis appliquer le statut. Sinon le client
+paie et reste bloqué par la RLS.
+
+### Trou résiduel connu
+
+Un achat réalisé **hors de l'application** (lien du paywall web RevenueCat
+ouvert dans un navigateur sans session, lien partagé) crée un abonnement
+rattaché à un identifiant anonyme, non réconcilié automatiquement :
+
+- **Natif** : récupérable — « Restaurer mes achats » (`/compte/abonnement`)
+  appelle `Purchases.restorePurchases()`, qui rattache l'achat du store à
+  l'`app_user_id` courant une fois la session établie.
+- **Web** : non récupérable — il n'y a pas de reçu de store à restaurer, et
+  `restorePurchases()` web se contente de relire `customerInfo`. C'est
+  précisément pour cette surface que la garde de `/paywall` est indispensable.
+
+**Course au retour de paiement web — traitée.** `useWebPurchaseRedemption()`
+s'exécute au montage de `RootLayout`, donc avant que `SessionProvider` n'ait
+résolu la session et appelé `Purchases.logIn(userId)`. La redemption écoute
+l'état publié par `src/services/purchases/sessionLink.ts` : `subscribeSessionLink`
+livre l'état courant dès l'abonnement, donc plus de course entre « lire l'état »
+et « s'abonner », ni de timeout arbitraire.
+
+| État reçu    | Comportement                                                                |
+| ------------ | --------------------------------------------------------------------------- |
+| `linked`     | redemption exécutée, URL nettoyée si succès                                 |
+| `not-linked` | aucune redemption, URL conservée ; nouvelle tentative dès que la session est rattachée |
+| `pending`    | aucune redemption tant que `SessionProvider` n'a rien publié                |
+
+On refuse plutôt que d'imputer l'achat à un identifiant anonyme : un lien de
+retour non traité reste récupérable, un achat rattaché au mauvais identifiant ne
+l'est pas.
+
+---
+
 ## 1. Stratégie de monétisation retenue
 
 | Élément          | Choix retenu                                                            |
@@ -122,6 +198,10 @@ eas build --profile development --platform all
 ```
 
 ### 6.2 Fichiers à créer
+
+> Les extraits ci-dessous sont les esquisses du plan. L'implémentation retenue
+> (module commun web/natif `revenuecat.common.ts`, `premiumStore`, redemption
+> web) vit dans `src/services/purchases/`.
 
 #### `src/services/purchases/revenuecat.ts`
 

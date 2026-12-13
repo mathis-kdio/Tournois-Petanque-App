@@ -2,55 +2,73 @@
    il faut recharger les modules (jest.resetModules) pour repartir d'un état
    premium vierge entre les tests. */
 jest.mock('./revenuecat', () => ({
-  isPurchasesConfigured: () => true,
-  getCustomerInfo: jest.fn(),
-  addCustomerInfoListener: jest.fn(() => () => {}),
   PREMIUM_ENTITLEMENT_ID: 'premium',
+  revenueCat: {
+    isPurchasesConfigured: () => true,
+    getCustomerInfo: jest.fn(),
+    addCustomerInfoListener: jest.fn(() => () => {}),
+  },
 }));
 
 type Store = typeof import('./premiumStore');
-type RevenueCat = typeof import('./revenuecat');
 
-function load(): { store: Store; rc: RevenueCat & Record<string, any> } {
+interface RevenueCatMock {
+  getCustomerInfo: jest.Mock;
+  addCustomerInfoListener: jest.Mock;
+}
+
+function load(): { store: Store; rc: RevenueCatMock } {
   jest.resetModules();
-  const rc = require('./revenuecat');
-  const store = require('./premiumStore');
-  return { store, rc };
+  const { revenueCat } = require('./revenuecat');
+  const store: Store = require('./premiumStore');
+  return { store, rc: revenueCat as RevenueCatMock };
 }
 
 const activeInfo = {
   entitlements: { active: { premium: { identifier: 'premium' } } },
-};
-const inactiveInfo = { entitlements: { active: {} } };
+} as any;
+const inactiveInfo = { entitlements: { active: {} } } as any;
 
 describe('premiumStore', () => {
   it("passe premium à true quand l'entitlement est actif", async () => {
     const { store, rc } = load();
-    (rc.getCustomerInfo as jest.Mock).mockResolvedValue(activeInfo);
+    rc.getCustomerInfo.mockResolvedValue(activeInfo);
     await store.refreshPremium();
     expect(store.getIsPremium()).toBe(true);
   });
 
   it("repasse premium à false quand l'entitlement n'est plus actif", async () => {
     const { store, rc } = load();
-    (rc.getCustomerInfo as jest.Mock).mockResolvedValue(activeInfo);
+    rc.getCustomerInfo.mockResolvedValue(activeInfo);
     await store.refreshPremium();
     expect(store.getIsPremium()).toBe(true);
 
-    (rc.getCustomerInfo as jest.Mock).mockResolvedValue(inactiveInfo);
+    rc.getCustomerInfo.mockResolvedValue(inactiveInfo);
     await store.refreshPremium();
     expect(store.getIsPremium()).toBe(false);
   });
 
   it('conserve le premium sur une erreur transitoire (hors ligne, 5xx)', async () => {
     const { store, rc } = load();
-    (rc.getCustomerInfo as jest.Mock).mockResolvedValue(activeInfo);
+    rc.getCustomerInfo.mockResolvedValue(activeInfo);
     await store.refreshPremium();
     expect(store.getIsPremium()).toBe(true);
 
-    (rc.getCustomerInfo as jest.Mock).mockRejectedValue(new Error('offline'));
+    rc.getCustomerInfo.mockRejectedValue(new Error('offline'));
     await store.refreshPremium();
     expect(store.getIsPremium()).toBe(true); // état conservé
+  });
+
+  it('applique un customerInfo déjà en main sans relire le SDK', () => {
+    const { store, rc } = load();
+
+    store.applyCustomerInfo(activeInfo);
+
+    expect(store.getIsPremium()).toBe(true);
+    expect(rc.getCustomerInfo).not.toHaveBeenCalled();
+
+    store.applyCustomerInfo(inactiveInfo);
+    expect(store.getIsPremium()).toBe(false);
   });
 
   it("n'abonne le listener qu'une seule fois (StrictMode / Fast Refresh)", () => {
@@ -63,9 +81,9 @@ describe('premiumStore', () => {
 
   it('le listener met à jour le statut premium', async () => {
     const { store, rc } = load();
-    (rc.getCustomerInfo as jest.Mock).mockResolvedValue(inactiveInfo);
+    rc.getCustomerInfo.mockResolvedValue(inactiveInfo);
     store.initPremiumListener();
-    const cb = (rc.addCustomerInfoListener as jest.Mock).mock.calls[0][0];
+    const cb = rc.addCustomerInfoListener.mock.calls[0][0];
     cb(activeInfo);
     expect(store.getIsPremium()).toBe(true);
     cb(inactiveInfo);
