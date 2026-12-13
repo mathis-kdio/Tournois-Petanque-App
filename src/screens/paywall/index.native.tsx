@@ -10,6 +10,11 @@ const Paywall = () => {
   /**
    * Achat comme restauration : le SDK fournit le `customerInfo`, on l'applique
    * directement (pas de relecture réseau) puis on rend la main.
+   *
+   * Exception assumée à la garde d'époque de `applyCustomerInfo` : ce callback
+   * est appelé par le SDK, l'époque de départ de la demande n'y est pas
+   * observable. On applique donc une valeur « présente », comme le fait le
+   * listener `addCustomerInfoListener`.
    */
   const onPremiumObtained = (customerInfo: CustomerInfo) => {
     if (applyCustomerInfo(customerInfo)) {

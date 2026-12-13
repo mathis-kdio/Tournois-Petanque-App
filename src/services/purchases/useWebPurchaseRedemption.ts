@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
-import { applyCustomerInfo, refreshPremium } from './premiumStore';
+import { applyCustomerInfo, getEpoch, refreshPremium } from './premiumStore';
 import { urlWithoutRedemptionToken } from './redemptionUrl';
 import { revenueCat } from './revenuecat';
 import type { RedemptionResult } from './revenuecat.common';
@@ -40,6 +40,13 @@ export function useWebPurchaseRedemption() {
       }
       redemptionAttempted = true;
 
+      // Époque capturée avant l'appel : si le compte change pendant la
+      // redemption, le `customerInfo` reçu ne doit pas écraser le statut du
+      // nouveau compte. Le paywall natif, lui, reçoit son `customerInfo` dans un
+      // callback du SDK (époque de départ non observable) et applique donc une
+      // valeur « présente », comme le listener `addCustomerInfoListener`.
+      const epochAtStart = getEpoch();
+
       let redemption: RedemptionResult;
       try {
         redemption = await revenueCat.redeemWebPurchaseFromUrl(href);
@@ -59,7 +66,7 @@ export function useWebPurchaseRedemption() {
       if (outcome === 'redeemed') {
         // Le SDK vient de fournir l'état : l'appliquer directement évite une
         // fenêtre « non-premium » le temps de la relecture réseau.
-        if (!customerInfo || !applyCustomerInfo(customerInfo)) {
+        if (!customerInfo || !applyCustomerInfo(customerInfo, epochAtStart)) {
           void refreshPremium();
         }
       } else if (outcome === 'retryable') {

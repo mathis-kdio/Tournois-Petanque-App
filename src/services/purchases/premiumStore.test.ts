@@ -170,4 +170,37 @@ describe('premiumStore', () => {
     expect(store.getIsPremium()).toBe(true);
     expect(rc.getCustomerInfo).not.toHaveBeenCalled();
   });
+
+  it("n'écrit pas un customerInfo obtenu sous une époque antérieure", () => {
+    const { store } = load();
+    const staleEpoch = store.getEpoch();
+
+    store.resetPremium(); // changement d'identité : l'époque avance
+    store.applyCustomerInfo(activeInfo); // compte courant : premium
+    expect(store.getIsPremium()).toBe(true);
+
+    // La valeur périmée perd, et l'appelant reçoit le premium courant.
+    expect(store.applyCustomerInfo(inactiveInfo, staleEpoch)).toBe(true);
+    expect(store.getIsPremium()).toBe(true);
+  });
+
+  it('ignore une restauration démarrée sous une époque antérieure', async () => {
+    const { store, rc } = load();
+    let resolveRestore: (info: unknown) => void = () => {};
+    rc.restorePurchases.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRestore = resolve;
+        }),
+    );
+
+    const restore = store.restoreAndApply();
+    store.resetPremium(); // autre compte pendant la restauration
+
+    // Le compte précédent était premium : la réponse ne doit pas le propager.
+    resolveRestore(activeInfo);
+
+    await expect(restore).resolves.toBe(false);
+    expect(store.getIsPremium()).toBe(false);
+  });
 });

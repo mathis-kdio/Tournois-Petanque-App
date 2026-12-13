@@ -54,18 +54,43 @@ function hasPremiumEntitlement(info: CustomerInfo): boolean {
   return !!info.entitlements.active[PREMIUM_ENTITLEMENT_ID];
 }
 
-export function applyCustomerInfo(info: CustomerInfo): boolean {
-  const isPremium = hasPremiumEntitlement(info);
-  setPremium(isPremium);
-  return isPremium;
-}
-
 /**
  * Époque de l'identité premium : incrémentée à chaque changement de compte ou
  * `logIn` appliqué. Une lecture commencée sous une époque antérieure n'écrit
  * plus l'état.
  */
 let epoch = 0;
+
+/** Époque courante, à capturer avant un `await` puis à passer à l'écrivain. */
+export function getEpoch(): number {
+  return epoch;
+}
+
+/**
+ * Applique un `customerInfo` obtenu pour l'identité courante.
+ *
+ * `epochAtStart` est l'époque sous laquelle la donnée a été demandée : si elle
+ * a changé depuis (autre compte, `resetPremium`), la donnée est périmée, l'état
+ * n'est pas touché et c'est le premium courant qui est renvoyé — jamais celui
+ * de la donnée reçue.
+ *
+ * Deux écrivains échappent à la garde, faute d'époque de départ observable :
+ * le paywall natif (`onPurchaseCompleted` / `onRestoreCompleted`), dont le
+ * `customerInfo` arrive dans un callback du SDK, et `addCustomerInfoListener`,
+ * qui publie un événement « présent » : la valeur décrit l'identité courante au
+ * moment où elle est publiée.
+ */
+export function applyCustomerInfo(
+  info: CustomerInfo,
+  epochAtStart: number = epoch,
+): boolean {
+  if (epochAtStart !== epoch) {
+    return state.isPremium;
+  }
+  const isPremium = hasPremiumEntitlement(info);
+  setPremium(isPremium);
+  return isPremium;
+}
 
 let inFlightRefresh: Promise<void> | null = null;
 
@@ -131,8 +156,11 @@ export function refreshPremium(): Promise<void> {
 }
 
 export async function restoreAndApply(): Promise<boolean> {
+  // Époque capturée avant l'await : une restauration partie sous un autre
+  // compte ne doit pas écraser le statut du compte courant.
+  const epochAtStart = getEpoch();
   const info = await revenueCat.restorePurchases();
-  return info ? applyCustomerInfo(info) : false;
+  return info ? applyCustomerInfo(info, epochAtStart) : false;
 }
 
 let listenerInitialized = false;
