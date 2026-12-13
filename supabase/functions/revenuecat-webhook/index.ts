@@ -7,34 +7,19 @@
 //
 // Invariant amont (docs/plan-revenuecat.md § 0) : les achats sont toujours faits
 // par un compte connecté, donc app_user_id = profiles.id = auth.users.id.
+//
+// L'interprétation des events vit dans `event.ts` (pure, testée en Jest) ; ce
+// fichier ne garde que le transport HTTP et l'écriture en base.
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const PREMIUM_ENTITLEMENT = 'premium';
-
-// Événements qui rendent l'entitlement actif.
-const ACTIVE_TYPES = new Set([
-  'INITIAL_PURCHASE',
-  'RENEWAL',
-  'UNCANCELLATION',
-  'PRODUCT_CHANGE',
-  'NON_RENEWING_PURCHASE',
-]);
-
-// Événements sans effet sur le statut : l'accès reste ouvert jusqu'à la fin de
-// la période payée (CANCELLATION, BILLING_ISSUE) ou change simplement
-// d'app_user_id (TRANSFER, SUBSCRIBER_ALIAS).
-const NEUTRAL_TYPES = new Set([
-  'CANCELLATION',
-  'BILLING_ISSUE',
-  'TRANSFER',
-  'SUBSCRIBER_ALIAS',
-]);
-
-// EXPIRATION : premium_expires_at fait foi (+ 3 jours de grâce dans
-// public.is_premium). REFUND : révocation immédiate, sans grâce.
-const REVOKE_TYPES = new Set(['EXPIRATION', 'REFUND']);
+import {
+  analyseEvent,
+  isIgnored,
+  timingSafeEqual,
+  type RevenueCatEvent,
+} from './event.ts';
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -54,43 +39,10 @@ const UUID_RE =
 /** Taille maximale acceptée pour un payload RevenueCat (garde-fou). */
 const MAX_BODY_BYTES = 64_000;
 
-/**
- * Comparaison à temps constant : `===` sort au premier caractère différent, ce
- * qui permet de mesurer le secret caractère par caractère.
- */
-function timingSafeEqual(a: string, b: string): boolean {
-  const encoder = new TextEncoder();
-  const left = encoder.encode(a);
-  const right = encoder.encode(b);
-  if (left.length !== right.length) {
-    return false;
-  }
-  let diff = 0;
-  for (let i = 0; i < left.length; i++) {
-    diff |= left[i] ^ right[i];
-  }
-  return diff === 0;
-}
+/** Corps accepté : payload v2 (`{ event }`) ou v1 (l'event à la racine). */
+type WebhookBody = RevenueCatEvent & { event?: RevenueCatEvent };
 
-/**
- * Millisecondes epoch -> ISO 8601. `new Date(x).toISOString()` lève un
- * RangeError sur une valeur non numérique ou hors bornes : un payload malformé
- * ferait alors échouer la fonction en 500, alors qu'il suffit d'ignorer la date.
- */
-function toIso(value: unknown): string | undefined {
-  if (value === null || value === undefined || value === '') {
-    return undefined;
-  }
-  const ms = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(ms) || ms <= 0) {
-    return undefined;
-  }
-  const date = new Date(ms);
-  const time = date.getTime();
-  return Number.isNaN(time) ? undefined : date.toISOString();
-}
-
-serve(async (req) => {
+export async function handle(req: Request): Promise<Response> {
   if (req.method !== 'POST') {
     return json({ error: 'method not allowed' }, 405);
   }
@@ -111,9 +63,9 @@ serve(async (req) => {
     return json({ error: 'unauthorized' }, 401);
   }
 
-  let body: any;
+  let body: WebhookBody;
   try {
-    body = await req.json();
+    body = (await req.json()) as WebhookBody;
   } catch {
     return json({ error: 'invalid json' }, 400);
   }
@@ -152,58 +104,20 @@ serve(async (req) => {
     return json({ received: true, type, skipped: 'non-uuid app_user_id' });
   }
 
-  // Priorité à l'objet entitlements s'il est présent, sinon au type d'événement.
-  // `undefined` = ne pas toucher à la colonne.
-  const ent = event?.entitlements?.[PREMIUM_ENTITLEMENT];
-  let isPremium: boolean | undefined;
-  let expiresAt: string | null | undefined;
-
-  // Event rattaché à d'autres entitlements : ne pas toucher au statut premium.
-  const eventEntitlementIds: string[] = Array.isArray(event?.entitlement_ids)
-    ? event.entitlement_ids
-    : event?.entitlement_id
-      ? [event.entitlement_id]
-      : [];
-  const targetsPremium =
-    eventEntitlementIds.length === 0 ||
-    eventEntitlementIds.includes(PREMIUM_ENTITLEMENT);
-
-  // Date d'expiration de l'event (ms) -> ISO, si `entitlements` est absent.
-  const expirationFromEvent: string | undefined = toIso(
-    event?.expiration_at_ms,
-  );
-
-  if (!targetsPremium) {
-    return json({ received: true, type, skipped: 'other entitlement' });
-  }
-
-  if (ent) {
-    isPremium = ent.is_active === true;
-    expiresAt = ent.expires_date ?? null;
-  } else if (ACTIVE_TYPES.has(type)) {
-    isPremium = true;
-    expiresAt = expirationFromEvent;
-  } else if (REVOKE_TYPES.has(type)) {
-    // EXPIRATION laisse is_premium à true : c'est la date qui ferme l'accès, et
-    // la basculer ici supprimerait les 3 jours de grâce.
-    isPremium = type === 'REFUND' ? false : undefined;
-    expiresAt = expirationFromEvent;
-  } else if (NEUTRAL_TYPES.has(type)) {
-    isPremium = undefined;
-  } else {
-    // Type inconnu (dont TEST) : ne pas casser le miroir existant.
+  const analysis = analyseEvent(event);
+  if (isIgnored(analysis)) {
     return json({
       received: true,
       type,
-      skipped: 'unknown event type',
+      skipped: analysis.skipped,
       // Diagnostic du bouton « Send test event » : confirme que le secret est vu.
       ...(type === 'TEST' ? { secretConfigured: !!secret } : {}),
     });
   }
 
-  // La RPC ignore un event plus ancien que le dernier appliqué (rejeu, désordre).
-  const eventAt: string | null = toIso(event?.event_timestamp_ms) ?? null;
+  const { isPremium, expiresAt, eventAt } = analysis;
 
+  // La RPC ignore un event plus ancien que le dernier appliqué (rejeu, désordre).
   const { data, error } = await supabase.rpc('apply_revenuecat_event', {
     p_app_user_id: appUserId,
     p_is_premium: isPremium ?? null,
@@ -223,4 +137,6 @@ serve(async (req) => {
     isPremium: isPremium ?? null,
     applied: data === true,
   });
-});
+}
+
+serve(handle);

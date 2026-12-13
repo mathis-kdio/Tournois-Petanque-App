@@ -1,0 +1,160 @@
+// Interprétation pure d'un event RevenueCat.
+//
+// Ce module n'utilise ni `Deno`, ni réseau, ni horloge : il est importé par la
+// fonction Edge (`index.ts`) et testé directement en Jest.
+
+export const PREMIUM_ENTITLEMENT = 'premium';
+
+/** Événements qui rendent l'entitlement actif. */
+export const ACTIVE_TYPES = new Set([
+  'INITIAL_PURCHASE',
+  'RENEWAL',
+  'UNCANCELLATION',
+  'PRODUCT_CHANGE',
+  'NON_RENEWING_PURCHASE',
+]);
+
+// Événements sans effet sur le statut : l'accès reste ouvert jusqu'à la fin de
+// la période payée (CANCELLATION, BILLING_ISSUE) ou change simplement
+// d'app_user_id (TRANSFER, SUBSCRIBER_ALIAS).
+export const NEUTRAL_TYPES = new Set([
+  'CANCELLATION',
+  'BILLING_ISSUE',
+  'TRANSFER',
+  'SUBSCRIBER_ALIAS',
+]);
+
+// EXPIRATION : premium_expires_at fait foi (+ 3 jours de grâce dans
+// public.is_premium). REFUND : révocation immédiate, sans grâce.
+export const REVOKE_TYPES = new Set(['EXPIRATION', 'REFUND']);
+
+export type RevenueCatEntitlement = {
+  is_active?: boolean;
+  expires_date?: string | null;
+};
+
+/** Sous-ensemble du payload webhook réellement lu par la fonction. */
+export type RevenueCatEvent = {
+  type?: string;
+  app_user_id?: string;
+  event_timestamp_ms?: number | string | null;
+  expiration_at_ms?: number | string | null;
+  entitlement_id?: string | null;
+  entitlement_ids?: string[] | null;
+  entitlements?: Record<string, RevenueCatEntitlement | null> | null;
+};
+
+/** Colonnes à écrire : `undefined` = ne pas toucher à la colonne. */
+export type EventEffect = {
+  /** `undefined` : le statut premium reste inchangé. */
+  isPremium: boolean | undefined;
+  /** `undefined` : `premium_expires_at` reste inchangé ; `null` : l'effacer. */
+  expiresAt: string | null | undefined;
+  /** Horodatage de l'event, `null` si absent ou inexploitable. */
+  eventAt: string | null;
+};
+
+/** Event à ignorer, avec la raison renvoyée au dashboard RevenueCat. */
+export type IgnoredEvent = { skipped: string };
+
+export type EventAnalysis = EventEffect | IgnoredEvent;
+
+export function isIgnored(analysis: EventAnalysis): analysis is IgnoredEvent {
+  return 'skipped' in analysis;
+}
+
+/**
+ * Millisecondes epoch -> ISO 8601. `new Date(x).toISOString()` lève un
+ * RangeError sur une valeur non numérique ou hors bornes : un payload malformé
+ * ferait alors échouer la fonction en 500, alors qu'il suffit d'ignorer la date.
+ */
+export function toIso(value: unknown): string | undefined {
+  if (value === null || value === undefined || value === '') {
+    return undefined;
+  }
+  const ms = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(ms) || ms <= 0) {
+    return undefined;
+  }
+  const date = new Date(ms);
+  const time = date.getTime();
+  return Number.isNaN(time) ? undefined : date.toISOString();
+}
+
+/**
+ * Comparaison à temps constant : `===` sort au premier caractère différent, ce
+ * qui permet de mesurer le secret caractère par caractère.
+ */
+export function timingSafeEqual(a: string, b: string): boolean {
+  const encoder = new TextEncoder();
+  const left = encoder.encode(a);
+  const right = encoder.encode(b);
+  if (left.length !== right.length) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < left.length; i++) {
+    diff |= left[i] ^ right[i];
+  }
+  return diff === 0;
+}
+
+/** Identifiants d'entitlements visés par l'event (v1 : un seul, v2 : liste). */
+function eventEntitlementIds(event: RevenueCatEvent): string[] {
+  if (Array.isArray(event.entitlement_ids)) {
+    return event.entitlement_ids;
+  }
+  return event.entitlement_id ? [event.entitlement_id] : [];
+}
+
+/**
+ * Traduit un event en écriture de colonnes, ou en event à ignorer.
+ *
+ * Priorité à l'objet `entitlements` s'il est présent, sinon au type d'événement.
+ */
+export function analyseEvent(
+  event: RevenueCatEvent | undefined,
+): EventAnalysis {
+  const eventAt = toIso(event?.event_timestamp_ms) ?? null;
+
+  const ids = event ? eventEntitlementIds(event) : [];
+  const targetsPremium = ids.length === 0 || ids.includes(PREMIUM_ENTITLEMENT);
+
+  if (!targetsPremium) {
+    return { skipped: 'other entitlement' };
+  }
+
+  const type = event?.type ?? '';
+  const expirationFromEvent = toIso(event?.expiration_at_ms);
+  const ent = event?.entitlements?.[PREMIUM_ENTITLEMENT];
+
+  if (ent) {
+    const isPremium = ent.is_active === true;
+    return {
+      isPremium,
+      expiresAt: ent.expires_date ?? null,
+      eventAt,
+    };
+  }
+
+  if (ACTIVE_TYPES.has(type)) {
+    return { isPremium: true, expiresAt: expirationFromEvent, eventAt };
+  }
+
+  if (REVOKE_TYPES.has(type)) {
+    // EXPIRATION laisse is_premium à true : c'est la date qui ferme l'accès, et
+    // la basculer ici supprimerait les 3 jours de grâce.
+    return {
+      isPremium: type === 'REFUND' ? false : undefined,
+      expiresAt: expirationFromEvent,
+      eventAt,
+    };
+  }
+
+  if (NEUTRAL_TYPES.has(type)) {
+    return { isPremium: undefined, expiresAt: undefined, eventAt };
+  }
+
+  // Type inconnu (dont TEST) : ne pas casser le miroir existant.
+  return { skipped: 'unknown event type' };
+}
