@@ -72,9 +72,14 @@ et « s'abonner », ni de timeout arbitraire.
 
 | État reçu    | Comportement                                                                |
 | ------------ | --------------------------------------------------------------------------- |
-| `linked`     | redemption exécutée, URL nettoyée si succès                                 |
+| `linked`     | redemption exécutée ; jeton retiré de l'URL si `redeemed`, `expired` ou `failed`, conservé si `retryable` ou `belongs-to-other-user` |
 | `not-linked` | aucune redemption, URL conservée ; nouvelle tentative dès que la session est rattachée |
 | `pending`    | aucune redemption tant que `SessionProvider` n'a rien publié                |
+
+Un `retryable` reprogramme un nouvel essai (3 au maximum, puis abandon) : le
+jeton reste dans l'URL, il n'est pas encore mort. Un `belongs-to-other-user`
+conserve lui aussi le jeton — il vaut pour le bon compte — et remonte l'erreur à
+l'UI (`redemptionError`).
 
 On refuse plutôt que d'imputer l'achat à un identifiant anonyme : un lien de
 retour non traité reste récupérable, un achat rattaché au mauvais identifiant ne
@@ -112,8 +117,8 @@ l'est pas.
 ┌──────────────────────────────────────────────────────────────┐
 │                      APP EXPO RN (SDK 58)                    │
 │  ┌─────────────┐    ┌──────────────┐    ┌────────────────┐   │
-│  │ usePremium()│───▶│ RevenueCat   │───▶│ App Store /   │   │
-│  │  (hook)     │◄───│ SDK          │◄───│ Google Play    │   │
+│  │ premiumStore│───▶│ RevenueCat   │───▶│ App Store /   │   │
+│  │  (store)    │◄───│ SDK          │◄───│ Google Play    │   │
 │  └──────┬──────┘    └──────┬───────┘    └────────────────┘   │
 │         │                  │ Webhooks                        │
 │         │            ┌─────▼──────────┐                      │
@@ -238,7 +243,12 @@ export async function logoutRevenueCat() {
 }
 ```
 
-#### `src/services/purchases/usePremium.ts`
+#### `src/services/purchases/premiumStore.ts`
+
+> Implémentation retenue : le statut vit hors de React (`premiumStore.ts` :
+> `getIsPremium`, `usePremiumState`, `refreshPremium`, `applyCustomerInfo`), la
+> garde d'écran dans `usePremiumAccess.ts` (`guard()`, `isLoading`). L'esquisse
+> ci-dessous montre la lecture de l'entitlement, reprise par le store.
 
 ```typescript
 import Purchases from 'react-native-purchases';
@@ -246,7 +256,7 @@ import { useEffect, useState, useCallback } from 'react';
 
 const PREMIUM_ENTITLEMENT = 'premium';
 
-export function usePremium() {
+export function usePremiumState() {
   const [isPremium, setIsPremium] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -277,25 +287,33 @@ export function usePremium() {
 }
 ```
 
-#### `src/components/paywall/PremiumPaywall.tsx`
+#### `src/screens/paywall/index.native.tsx` (et `index.tsx` pour le web)
+
+> Sur natif : paywall no-code du SDK. Sur web : `src/screens/paywall/index.tsx`
+> rend `WebPaywall` (paywall hébergé RevenueCat, cf. § 12) — Metro choisit le
+> fichier selon la plateforme.
 
 ```typescript
-import { Paywall } from 'react-native-purchases-ui';
-import { useRouter } from 'expo-router';
+import RevenueCatUI from 'react-native-purchases-ui';
+import type { CustomerInfo } from 'react-native-purchases';
+import { useGoBack } from '@/hooks/useGoBack';
+import { applyCustomerInfo } from '@/services/purchases/premiumStore';
 
-export default function PremiumPaywallScreen() {
-  const router = useRouter();
+export default function Paywall() {
+  const goBack = useGoBack();
+
+  // Achat comme restauration : le SDK fournit le customerInfo, on l'applique
+  // directement (pas de relecture réseau).
+  const onPremiumObtained = (customerInfo: CustomerInfo) => {
+    if (applyCustomerInfo(customerInfo)) goBack();
+  };
 
   return (
-    <Paywall
+    <RevenueCatUI.Paywall
       options={{ offering: undefined }} // offering "default"
-      onPurchaseCompleted={({ customerInfo }) => {
-        if (customerInfo.entitlements.active['premium']) router.back();
-      }}
-      onRestoreCompleted={({ customerInfo }) => {
-        if (customerInfo.entitlements.active['premium']) router.back();
-      }}
-      onDismiss={() => router.back()}
+      onPurchaseCompleted={({ customerInfo }) => onPremiumObtained(customerInfo)}
+      onRestoreCompleted={({ customerInfo }) => onPremiumObtained(customerInfo)}
+      onDismiss={goBack}
     />
   );
 }
@@ -304,9 +322,26 @@ export default function PremiumPaywallScreen() {
 #### `src/app/paywall.tsx`
 
 ```typescript
-import PremiumPaywallScreen from '@/components/paywall/PremiumPaywall';
-export default PremiumPaywallScreen;
+import { useAuth } from '@/components/supabase/SessionProvider';
+import { revenueCat } from '@/services/purchases/revenuecat';
+import Paywall from '@/screens/paywall';
+import AchatIndisponible from '@/screens/paywall/components/AchatIndisponible';
+import { Redirect } from 'expo-router';
+
+// Application de l'invariant § 0 : pas de paywall sans session, donc pas
+// d'achat rattaché à un identifiant anonyme.
+export default function PaywallRoute() {
+  const { session } = useAuth();
+
+  if (!session) return <Redirect href="/connexion" />;
+  if (!revenueCat.isPurchasesConfigured()) return <AchatIndisponible />;
+
+  return <Paywall />;
+}
 ```
+
+> Raccourci : le fichier réel enveloppe ces deux écrans dans `SafeAreaView` et
+> applique le thème (`useTheme`).
 
 ### 6.3 Fichiers à modifier
 
@@ -354,62 +389,96 @@ const guard = useCallback(() => {
 ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS is_premium boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS premium_expires_at timestamptz,
-  ADD COLUMN IF NOT EXISTS revenuecat_user_id text;
+  ADD COLUMN IF NOT EXISTS revenuecat_app_user_id text;
 
-CREATE INDEX IF NOT EXISTS profiles_premium_idx
+CREATE INDEX IF NOT EXISTS profiles_is_premium_idx
   ON public.profiles(is_premium) WHERE is_premium = true;
 ```
 
+La migration livrée ne crée pas `profiles_is_premium_idx` : les deux seules
+requêtes qui lisent `is_premium` (`is_premium()` et `apply_revenuecat_event()`)
+filtrent sur la clé primaire, et 0002 a supprimé les index morts signalés par
+l'advisor `unused_index`. Les migrations 0004 à 0006 ajoutent `premium_event_at`,
+ferment l'écriture client (`REVOKE UPDATE, INSERT … FROM authenticated`) et
+créent la RPC `apply_revenuecat_event()`.
+
 ### 7.2 Edge Function webhook
 
-`supabase/functions/revenuecat-webhook/index.ts` :
+`supabase/functions/revenuecat-webhook/index.ts`, déployée avec
+`verify_jwt = false` : le secret partagé est donc la seule authentification.
+L'interprétation des events vit dans `event.ts` (pure, testée en Jest), le
+transport HTTP applique dans cet ordre :
+
+1. `POST` uniquement (405), corps borné à 64 000 octets (413) ;
+2. authentification **avant** de parser le corps : en-tête
+   `Authorization: Bearer <REVENUECAT_WEBHOOK_SECRET>` comparé à temps constant
+   (`timingSafeEqual`), sinon 401. Sans `REVENUECAT_WEBHOOK_SECRET`, seul l'event
+   `TEST` du dashboard est accepté (aucune écriture) ;
+3. JSON invalide → 400 ; event sans `type` ou `app_user_id` → 400 (un 200 le
+   perdrait, RevenueCat ne rejoue pas un 2xx) ;
+4. `app_user_id` non-uuid → 200 `skipped` (filet de sécurité, cf. § 0) ;
+5. écriture par la RPC `apply_revenuecat_event(...)`, qui met à jour
+   `profiles.is_premium`, `premium_expires_at` et `revenuecat_app_user_id` puis
+   ignore un event plus ancien que le dernier appliqué ; profil inconnu
+   (`no_profile`) → 500 pour déclencher les tentatives de RevenueCat.
 
 ```typescript
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+// Extrait : le fichier réel porte en plus les gardes de méthode et de taille.
+import { analyseEvent, isIgnored, timingSafeEqual } from './event.ts';
 
-const supabase = createClient(
-  Deno.env.get('SUPABASE_URL')!,
-  Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
-);
+export async function handle(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405);
 
-serve(async (req) => {
-  const body = await req.json();
-  const event = body.event;
-  const appUserId = event.app_user_id; // = Supabase user.id (via logIn)
-  const entitlements = event.entitlements || {};
-
-  const isPremium = entitlements.premium?.is_active === true;
-  const expiresAt = entitlements.premium?.expires_date || null;
-
-  const { error } = await supabase
-    .from('profiles')
-    .update({
-      is_premium: isPremium,
-      premium_expires_at: expiresAt,
-      revenuecat_user_id: appUserId,
-    })
-    .eq('id', appUserId);
-
-  if (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 500,
-    });
+  const secret = Deno.env.get('REVENUECAT_WEBHOOK_SECRET');
+  const expectedAuth = `Bearer ${secret ?? ''}`;
+  if (
+    secret &&
+    !timingSafeEqual(req.headers.get('authorization') ?? '', expectedAuth)
+  ) {
+    return json({ error: 'unauthorized' }, 401);
   }
-  return new Response(JSON.stringify({ received: true }), {
-    headers: { 'Content-Type': 'application/json' },
-    status: 200,
+
+  const body = JSON.parse(new TextDecoder().decode(await req.arrayBuffer()));
+  const event = body?.event ?? body; // payloads v2 (`{ event }`) et v1
+  if (!event?.type || !event?.app_user_id) {
+    return json({ error: 'missing fields' }, 400);
+  }
+
+  const analysis = analyseEvent(event);
+  if (isIgnored(analysis)) {
+    return json({ received: true, skipped: analysis.skipped });
+  }
+
+  const { data, error } = await supabase.rpc('apply_revenuecat_event', {
+    p_app_user_id: event.app_user_id,
+    p_is_premium: analysis.isPremium ?? null,
+    p_set_expires: analysis.expiresAt !== undefined,
+    p_expires_at: analysis.expiresAt ?? null,
+    p_event_at: analysis.eventAt,
   });
-});
+  if (error) return json({ error: error.message }, 500);
+  if (data === 'no_profile') {
+    return json({ received: true, outcome: data }, 500);
+  }
+
+  return json({ received: true, outcome: data });
+}
+
+Deno.serve(handle);
 ```
 
 ```bash
 supabase functions deploy revenuecat-webhook
+supabase secrets set --env-file supabase/functions/.env
 ```
 
 ### 7.3 Fallback côté client
 
-Dans `usePremium.ts`, lire aussi `profiles.is_premium` depuis Supabase comme source secondaire (utile si RevenueCat temporairement injoignable).
+Dans `src/services/purchases/premiumStore.ts` (`refreshPremium`), lire aussi
+`profiles.is_premium` depuis Supabase comme source secondaire (utile si
+RevenueCat temporairement injoignable). Piste non retenue dans la version
+livrée : le client ne lit pas `profiles.is_premium`, la synchro interroge la RPC
+`is_premium()` (`syncEngine`) et RevenueCat reste la source de vérité côté UI.
 
 ---
 
@@ -460,7 +529,7 @@ eas build --profile preview --platform all
 ```
 □ Phase 1 : Produits créés App Store Connect + Play Console (IDs identiques)
 □ Phase 2 : Projet RevenueCat configuré (clés, entitlement "premium", offering "default", paywall publié, webhook)
-□ Phase 3 : SDK installé, fichiers créés (revenuecat.ts, usePremium.ts, PremiumPaywall.tsx, paywall.tsx)
+□ Phase 3 : SDK installé, fichiers créés (revenuecat.ts, premiumStore.ts, usePremiumAccess.ts, screens/paywall/index.tsx + index.native.tsx, app/paywall.tsx)
 □ Phase 3 : _layout.tsx initialise RevenueCat
 □ Phase 3 : SessionProvider lie/délie RevenueCat au login/logout
 □ Phase 3 : 4 écrans AdMob masqués si premium
@@ -505,7 +574,7 @@ paywall rendu sur web aussi).
 
 - `revenuecat.ts` : `Platform.select({ web: EXPO_PUBLIC_REVENUECAT_WEB_KEY })`, `isPurchasesConfigured()` vrai sur web, `redeemWebPurchaseFromUrl()` (redemption web).
 - `useWebPurchaseRedemption.ts` : appelé dans `_layout.tsx` — si l'URL courante est un lien de redemption `rev.cat`, on le redeeme (`Purchases.redeemWebPurchase`) puis `refreshPremium()`.
-- `PremiumPaywall.tsx` : sur **mobile** → `RevenueCatUI.Paywall` (natif no-code). Sur **web** → `WebPaywall` (custom) qui ouvre le **paywall hébergé** RevenueCat (`EXPO_PUBLIC_REVENUECAT_WEB_PAYWALL_URL`, lien `rev.cat/...` du dashboard) avec `?app_user_id=<user.id>` → Stripe Checkout → retour à la return URL → redemption auto.
+- `src/screens/paywall/index.native.tsx` : sur **mobile** → `RevenueCatUI.Paywall` (natif no-code). Sur **web**, `src/screens/paywall/index.tsx` → `WebPaywall` (custom) qui ouvre le **paywall hébergé** RevenueCat (`EXPO_PUBLIC_REVENUECAT_WEB_PAYWALL_URL`, lien `rev.cat/...` du dashboard) avec `?app_user_id=<user.id>` → Stripe Checkout → retour à la return URL → redemption auto.
 - `restorePurchases()` : sur web, fallback sur `getCustomerInfo()`.
 - `loginRevenueCat(user.id)` fonctionne sur web → abonnement partagé mobile ↔ web.
 
