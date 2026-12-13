@@ -8,12 +8,15 @@ import { ActivityIndicator, Platform } from 'react-native';
 
 const SyncRefreshButton = () => {
   const { t } = useTranslation();
-  const { guard } = usePremiumAccess();
+  const { isLoading, guard } = usePremiumAccess();
   const { refreshing, onRefresh } = useManualRefresh();
 
   const handlePress = () => {
     // Hors premium : ouvre le paywall. Le toast de `useManualRefresh` couvre le
     // pull-to-refresh natif, où la navigation ne serait pas naturelle.
+    // Pendant le chargement du statut, aucune demande de synchro ne part : le
+    // bouton est déjà désactivé et affiche un indicateur neutre.
+    if (isLoading) return;
     if (!guard()) return;
     onRefresh();
   };
@@ -23,11 +26,13 @@ const SyncRefreshButton = () => {
   return (
     <Pressable
       onPress={handlePress}
+      disabled={isLoading}
       className="rounded-2xl p-2"
       accessibilityRole="button"
       accessibilityLabel={t('rafraichir_donnees')}
+      accessibilityState={{ disabled: isLoading }}
     >
-      {refreshing ? (
+      {refreshing || isLoading ? (
         <ActivityIndicator
           size="small"
           color="white"

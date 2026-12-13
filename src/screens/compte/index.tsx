@@ -5,6 +5,7 @@ import { Button, ButtonIcon, ButtonText } from '@/components/ui/button';
 import { Divider } from '@/components/ui/divider';
 import { LoaderIcon, LockIcon, TrashIcon } from '@/components/ui/icon';
 import { ScrollView } from '@/components/ui/scroll-view';
+import { Spinner } from '@/components/ui/spinner';
 import { VStack } from '@/components/ui/vstack';
 import { usePremiumAccess } from '@/services/purchases/usePremiumAccess';
 import { checkLogout, logoutAndPurge } from '@/services/sync/syncAccount';
@@ -21,7 +22,7 @@ import { useForceSync } from './hooks/useForceSync';
 const Compte = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const { isPremium, guard } = usePremiumAccess();
+  const { isPremium, isLoading, guard } = usePremiumAccess();
   const router = useRouter();
 
   const [logoutBlockedOpen, setLogoutBlockedOpen] = useState(false);
@@ -68,7 +69,8 @@ const Compte = () => {
 
   const forcerSynchronisation = async () => {
     if (!user || actionLoading) return;
-    // Hors premium : redirige vers le paywall et n'exécute rien.
+    // Pendant le chargement du statut, `guard()` refuse sans ouvrir le paywall ;
+    // hors premium, il redirige vers le paywall. Dans les deux cas rien ne part.
     if (!guard()) return;
     setActionLoading(true);
     await forceSync();
@@ -110,12 +112,20 @@ const Compte = () => {
           <Button onPress={deconnexion} isDisabled={!user || actionLoading}>
             <ButtonText>{t('se_deconnecter')}</ButtonText>
           </Button>
+          {/* Pendant le chargement du statut, ni cadenas ni action : un
+              indicateur neutre et un bouton désactivé. */}
           <Button
             onPress={forcerSynchronisation}
-            isDisabled={!user || actionLoading}
-            accessibilityHint={isPremium ? undefined : t('sync_auto_premium')}
+            isDisabled={!user || actionLoading || isLoading}
+            accessibilityHint={
+              isPremium || isLoading ? undefined : t('sync_auto_premium')
+            }
           >
-            <ButtonIcon as={isPremium ? LoaderIcon : LockIcon} />
+            {isLoading ? (
+              <Spinner size="small" aria-label={t('chargement')} />
+            ) : (
+              <ButtonIcon as={isPremium ? LoaderIcon : LockIcon} />
+            )}
             <ButtonText className="ml-2">
               {t('forcer_synchronisation')}
             </ButtonText>

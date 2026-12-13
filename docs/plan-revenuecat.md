@@ -320,6 +320,28 @@ export default PremiumPaywallScreen;
 | `src/screens/generation-matchs/index.tsx`          | `if (!isPremium) showInterstitialAd()`                                                                      |
 | `src/screens/parametres/index.tsx`                 | Ajouter un `Item` "Passer Premium" / "Gérer abonnement" dans la section Réglages                            |
 
+### 6.4 Chargement du statut
+
+`premiumStore` démarre sur `isPremium: false, isLoading: true` : pendant cette
+fenêtre un abonné ressemble à un non-abonné. La règle est donc unique et vaut
+pour toutes les actions premium (synchro manuelle, synchro auto, pubs) :
+
+- `usePremiumAccess().guard()` ne laisse passer qu'un premium **confirmé**.
+  Pendant `isLoading` l'action est refusée **et** le paywall n'est pas ouvert.
+- L'appelant lit `isLoading` et affiche un **état neutre** (spinner, bouton
+  désactivé) plutôt qu'un cadenas ou un toast de refus, qui affirmeraient un
+  statut encore inconnu.
+- Cette garde est la seule source de vérité de l'UI : `getIsPremium()` reste
+  réservé aux modules non-React (interstitiel AdMob, synchro automatique).
+
+```typescript
+const guard = useCallback(() => {
+  if (isPremium) return true;
+  if (!isLoading) navigate('/paywall');
+  return false;
+}, [isPremium, isLoading, navigate]);
+```
+
 ---
 
 ## 7. Phase 4 — Synchronisation Supabase (2-3 jours)
