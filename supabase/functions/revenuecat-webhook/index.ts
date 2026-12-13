@@ -11,8 +11,10 @@
 // L'interprétation des events vit dans `event.ts` (pure, testée en Jest) ; ce
 // fichier ne garde que le transport HTTP et l'écriture en base.
 
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+// Version épinglée : le tag flottant `@2` résolvait la dernière 2.x à chaque
+// déploiement, donc deux déploiements du même commit pouvaient embarquer du code
+// différent.
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.119.0';
 
 import {
   analyseEvent,
@@ -139,4 +141,6 @@ export async function handle(req: Request): Promise<Response> {
   });
 }
 
-serve(handle);
+// `Deno.serve` est le serveur HTTP natif du runtime : plus besoin d'importer
+// `std/http`, dont le millésime 2023 n'était gardé que pour `serve`.
+Deno.serve(handle);
