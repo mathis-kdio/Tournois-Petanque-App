@@ -54,6 +54,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -119,6 +120,12 @@ export function useSyncTrigger() {
   const loginPlanRef = useRef<{ userId: string; plan: LoginSyncPlan } | null>(
     null,
   );
+  /**
+   * Ref miroir de `isRecovering` : `onProgress` est appelé à chaque page de
+   * pull (plusieurs fois par seconde sur un premier pull volumineux) et ne
+   * doit provoquer un rendu que pendant l'overlay de récupération.
+   */
+  const recoveringRef = useRef(false);
 
   const [adoptionPrompt, setAdoptionPrompt] = useState<AdoptionPrompt | null>(
     null,
@@ -127,6 +134,17 @@ export function useSyncTrigger() {
   const [recoveredCount, setRecoveredCount] = useState(0);
   const [accountDeleted, setAccountDeleted] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+
+  /**
+   * Met à jour `isRecovering` et son ref miroir d'un seul geste : l'état pilote
+   * l'affichage de l'overlay, le ref filtre la progression. Passer par une
+   * fonction (et non par un effet de synchronisation) garantit que le ref est
+   * déjà à jour quand le cycle démarre juste après.
+   */
+  const setRecovering = useCallback((value: boolean) => {
+    recoveringRef.current = value;
+    setIsRecovering(value);
+  }, []);
 
   /**
    * Cycle complet. `trigger: 'auto'` (défaut) exige en plus le réglage
@@ -154,7 +172,12 @@ export function useSyncTrigger() {
         setRecoveredCount(0);
         const result = await syncCycle({
           userId,
-          onProgress: (n) => setRecoveredCount(n),
+          // La progression n'alimente l'overlay que pendant la récupération :
+          // hors overlay, personne ne l'affiche et chaque page de pull
+          // provoquerait un rendu inutile des écrans sous le provider.
+          onProgress: (n) => {
+            if (recoveringRef.current) setRecoveredCount(n);
+          },
         });
 
         if (result.accountDeleted) {
@@ -241,10 +264,10 @@ export function useSyncTrigger() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setAdoptionPrompt(null);
     setAccountDeleted(false);
-    setIsRecovering(false);
+    setRecovering(false);
     setRecoveredCount(0);
     lastSyncRef.current = 0;
-  }, [userId]);
+  }, [userId, setRecovering]);
 
   // ─── 1. Ouverture de l'app / login : adoption puis cycle ────────────────────
   // Le timer de debounce vit dans la portée de l'effet : la cleanup ferme
@@ -287,7 +310,7 @@ export function useSyncTrigger() {
       // Les cycles, eux, restent réservés au premium : l'adoption est faite et
       // la RLS refuserait de toute façon la lecture.
       if (!isPremium || plan === null) {
-        setIsRecovering(false);
+        setRecovering(false);
         return;
       }
 
@@ -299,7 +322,7 @@ export function useSyncTrigger() {
         // Login sur un nouvel appareil / changement de compte avec données
         // distantes → premier pull potentiellement long : écran dédié.
         if (plan.isNewLogin && plan.remoteHasData) {
-          setIsRecovering(true);
+          setRecovering(true);
         }
 
         try {
@@ -308,7 +331,7 @@ export function useSyncTrigger() {
           console.warn('[sync] sync de login échouée:', err);
         }
       }
-      if (!cancelled) setIsRecovering(false);
+      if (!cancelled) setRecovering(false);
     })();
 
     triggerPushRef.current = () => {
@@ -349,7 +372,7 @@ export function useSyncTrigger() {
       // Logout / changement de compte : le plan ne concerne plus l'appareil.
       loginPlanRef.current = null;
     };
-  }, [userId, isPremium, runCycle, runPush]);
+  }, [userId, isPremium, runCycle, runPush, setRecovering]);
 
   const triggerPush = useCallback(() => triggerPushRef.current(), []);
 
@@ -360,7 +383,7 @@ export function useSyncTrigger() {
 
     adoptionPromptRef.current = null;
     setAdoptionPrompt(null);
-    setIsRecovering(true);
+    setRecovering(true);
 
     try {
       if (choice === 'merge') {
@@ -371,7 +394,7 @@ export function useSyncTrigger() {
     } catch (err) {
       console.warn('[sync] adoption échouée:', err);
     }
-    setIsRecovering(false);
+    setRecovering(false);
   };
 
   // ─── 2. Écriture locale (repositories → stampForSync → writeBus) ──────────
@@ -429,7 +452,10 @@ export function useSyncTrigger() {
   }, [userId, runCycle]);
 
   /** Pull-to-refresh manuel : cycle complet à la demande d'un écran de liste. */
-  const refresh = () => runCycle('manual_refresh', 'manual');
+  const refresh = useCallback(
+    () => runCycle('manual_refresh', 'manual'),
+    [runCycle],
+  );
 
   return {
     triggerPush,
@@ -467,12 +493,16 @@ export function SyncTrigger({ children }: { children?: ReactNode }) {
     accountDeleted,
   } = useSyncTrigger();
 
+  // Valeur stable tant que rien ne change : sans mémoïsation, chaque rendu de
+  // SyncTrigger (progression du pull, ouverture d'un dialogue) re-rendrait tous
+  // les écrans consommateurs du contexte.
+  const contextValue = useMemo(
+    () => ({ refresh, isSyncing }),
+    [refresh, isSyncing],
+  );
+
   return (
-    // value inline volontaire : SyncTrigger ne re-render que sur ses propres
-    // setState de synchro (isSyncing, adoption...), impact négligeable ; un
-    // useMemo serait de toute façon mémoïsé par React Compiler (faux positif).
-    // eslint-disable-next-line react-doctor/jsx-no-constructed-context-values
-    <SyncRefreshContext.Provider value={{ refresh, isSyncing }}>
+    <SyncRefreshContext.Provider value={contextValue}>
       <RecoveringOverlay
         isRecovering={isRecovering}
         recoveredCount={recoveredCount}
