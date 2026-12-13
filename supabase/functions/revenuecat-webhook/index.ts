@@ -72,6 +72,24 @@ function timingSafeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
+/**
+ * Millisecondes epoch -> ISO 8601. `new Date(x).toISOString()` lève un
+ * RangeError sur une valeur non numérique ou hors bornes : un payload malformé
+ * ferait alors échouer la fonction en 500, alors qu'il suffit d'ignorer la date.
+ */
+function toIso(value: unknown): string | undefined {
+  if (value === null || value === undefined || value === '') {
+    return undefined;
+  }
+  const ms = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(ms) || ms <= 0) {
+    return undefined;
+  }
+  const date = new Date(ms);
+  const time = date.getTime();
+  return Number.isNaN(time) ? undefined : date.toISOString();
+}
+
 serve(async (req) => {
   if (req.method !== 'POST') {
     return json({ error: 'method not allowed' }, 405);
@@ -151,9 +169,9 @@ serve(async (req) => {
     eventEntitlementIds.includes(PREMIUM_ENTITLEMENT);
 
   // Date d'expiration de l'event (ms) -> ISO, si `entitlements` est absent.
-  const expirationFromEvent: string | undefined = event?.expiration_at_ms
-    ? new Date(event.expiration_at_ms).toISOString()
-    : undefined;
+  const expirationFromEvent: string | undefined = toIso(
+    event?.expiration_at_ms,
+  );
 
   if (!targetsPremium) {
     return json({ received: true, type, skipped: 'other entitlement' });
@@ -184,9 +202,7 @@ serve(async (req) => {
   }
 
   // La RPC ignore un event plus ancien que le dernier appliqué (rejeu, désordre).
-  const eventAt: string | null = event?.event_timestamp_ms
-    ? new Date(event.event_timestamp_ms).toISOString()
-    : null;
+  const eventAt: string | null = toIso(event?.event_timestamp_ms) ?? null;
 
   const { data, error } = await supabase.rpc('apply_revenuecat_event', {
     p_app_user_id: appUserId,
