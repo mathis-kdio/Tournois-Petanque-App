@@ -212,29 +212,30 @@ export async function push(
  *     restera synced = false et sera repoussée) ;
  *  5. échec → retry avec backoff exponentiel (max maxRetries tentatives).
  */
+/** Code SQLSTATE d'une erreur PostgREST (`undefined` si ce n'en est pas une). */
+function pgErrorCode(err: unknown): string | undefined {
+  return typeof err === 'object' && err !== null
+    ? (err as { code?: string }).code
+    : undefined;
+}
+
 /**
  * Vrai si l'erreur Postgres est une violation de clé étrangère sur user_id
  * (code 23503) : le compte auth.users n'existe plus — supprimé depuis un
  * autre appareil. Les lignes locales ne pourront jamais être pushées.
  */
 function isAccountDeletedError(err: unknown): boolean {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    (err as { code?: unknown }).code === '23503'
-  );
+  return pgErrorCode(err) === '23503';
 }
 
 /**
  * Refus de la policy RLS `premium_required` (code 42501) : inutile de réessayer
- * avec backoff, le refus est définitif.
+ * avec backoff, le refus est définitif. 42501 est le code générique
+ * `insufficient_privilege` : il couvre aussi un GRANT manquant, mais RLS ne
+ * nomme pas la policy dans l'erreur, donc on ne peut pas discriminer.
  */
 function isPremiumRequiredError(err: unknown): boolean {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    (err as { code?: unknown }).code === '42501'
-  );
+  return pgErrorCode(err) === '42501';
 }
 
 /**
