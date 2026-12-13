@@ -10,15 +10,3 @@ ALTER TABLE public.profiles
 CREATE INDEX IF NOT EXISTS profiles_is_premium_idx
   ON public.profiles (is_premium)
   WHERE is_premium;
-
--- Créée ici puis supprimée en 0004 : profiles_owner_select (0001) la couvre.
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public' AND tablename = 'profiles' AND policyname = 'profiles_select_own'
-  ) THEN
-    CREATE POLICY "profiles_select_own" ON public.profiles
-      FOR SELECT TO authenticated USING (auth.uid() = id);
-  END IF;
-END $$;
