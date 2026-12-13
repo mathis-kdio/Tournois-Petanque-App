@@ -6,7 +6,8 @@ jest.mock('./revenuecat', () => ({
   revenueCat: {
     isPurchasesConfigured: () => true,
     getCustomerInfo: jest.fn(),
-    addCustomerInfoListener: jest.fn(() => () => {}),
+    restorePurchases: jest.fn(),
+    addCustomerInfoListener: jest.fn(),
   },
 }));
 
@@ -14,6 +15,7 @@ type Store = typeof import('./premiumStore');
 
 interface RevenueCatMock {
   getCustomerInfo: jest.Mock;
+  restorePurchases: jest.Mock;
   addCustomerInfoListener: jest.Mock;
 }
 
@@ -62,12 +64,27 @@ describe('premiumStore', () => {
   it('applique un customerInfo déjà en main sans relire le SDK', () => {
     const { store, rc } = load();
 
-    store.applyCustomerInfo(activeInfo);
-
+    expect(store.applyCustomerInfo(activeInfo)).toBe(true);
     expect(store.getIsPremium()).toBe(true);
     expect(rc.getCustomerInfo).not.toHaveBeenCalled();
 
-    store.applyCustomerInfo(inactiveInfo);
+    expect(store.applyCustomerInfo(inactiveInfo)).toBe(false);
+    expect(store.getIsPremium()).toBe(false);
+  });
+
+  it('restoreAndApply applique le customerInfo restauré', async () => {
+    const { store, rc } = load();
+    rc.restorePurchases.mockResolvedValue(activeInfo);
+
+    await expect(store.restoreAndApply()).resolves.toBe(true);
+    expect(store.getIsPremium()).toBe(true);
+  });
+
+  it('restoreAndApply sans clé API renvoie false sans toucher au premium', async () => {
+    const { store, rc } = load();
+    rc.restorePurchases.mockResolvedValue(undefined);
+
+    await expect(store.restoreAndApply()).resolves.toBe(false);
     expect(store.getIsPremium()).toBe(false);
   });
 

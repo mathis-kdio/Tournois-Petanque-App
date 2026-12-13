@@ -80,6 +80,7 @@ describe('createRevenueCat', () => {
       rc.restorePurchases(),
       rc.loginRevenueCat('u1'),
       rc.initRevenueCat(),
+      rc.logoutRevenueCat(),
     ]);
     expect(loadSdk).toHaveBeenCalledTimes(1);
     expect(calls.filter((c) => c === 'configure')).toHaveLength(1);
@@ -101,15 +102,31 @@ describe('createRevenueCat', () => {
     expect(calls.filter((c) => c === 'configure')).toHaveLength(1);
   });
 
-  it("initRevenueCat n'échoue pas l'appelant en cas d'erreur d'init", async () => {
-    const { module } = makeSdk();
+  it("addCustomerInfoListener n'échoue pas l'appelant en cas d'erreur d'init", async () => {
     const rc = create({
       loadSdk: async () => {
         throw new Error('network');
       },
     });
-    await expect(rc.initRevenueCat()).resolves.toBeUndefined();
-    expect(module).toBeDefined();
+    expect(() => rc.addCustomerInfoListener(() => {})).not.toThrow();
+    // Le rejet est absorbé par le .catch interne : aucune rejection non gérée.
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  it('abonne le listener une fois le SDK configuré', async () => {
+    const { Purchases, module } = makeSdk();
+    const rc = create({ loadSdk: async () => module });
+    const cb = jest.fn();
+    // Force l'init : `addCustomerInfoListener` n'a alors qu'un maillon à résoudre.
+    await rc.getCustomerInfo();
+
+    rc.addCustomerInfoListener(cb);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(Purchases.addCustomerInfoUpdateListener).toHaveBeenCalledWith(cb);
   });
 
   it('utilise la stratégie de restore injectée', async () => {
@@ -120,16 +137,6 @@ describe('createRevenueCat', () => {
     });
     await rc.restorePurchases();
     expect(Purchases.restorePurchases).toHaveBeenCalledTimes(1);
-  });
-
-  it('ne désabonne pas le listener si on annule avant la fin de l’init', async () => {
-    const { Purchases, module } = makeSdk();
-    const rc = create({ loadSdk: async () => module });
-    const unsubscribe = rc.addCustomerInfoListener(() => {});
-    unsubscribe();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(Purchases.addCustomerInfoUpdateListener).not.toHaveBeenCalled();
   });
 
   it('pas de redemption web quand la plateforme ne la supporte pas', async () => {

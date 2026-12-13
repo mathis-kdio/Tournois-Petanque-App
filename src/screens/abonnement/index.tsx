@@ -6,11 +6,7 @@ import { LoaderIcon, StarIcon } from '@/components/ui/icon';
 import { ScrollView } from '@/components/ui/scroll-view';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
-import {
-  applyCustomerInfo,
-  usePremium,
-} from '@/services/purchases/premiumStore';
-import { revenueCat } from '@/services/purchases/revenuecat';
+import { restoreAndApply, usePremium } from '@/services/purchases/premiumStore';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -43,11 +39,8 @@ const Abonnement = () => {
     }
     setRestoring(true);
     try {
-      // Le restore renvoie déjà le customerInfo : on l'applique directement.
-      const info = await revenueCat.restorePurchases();
-      if (info) {
-        applyCustomerInfo(info);
-      }
+      // Le restore applique directement le customerInfo reçu.
+      await restoreAndApply();
     } catch (e) {
       Alert.alert(
         t('erreur_inattendue', {

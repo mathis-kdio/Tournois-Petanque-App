@@ -1,8 +1,5 @@
 import { Box } from '@/components/ui/box';
-import {
-  applyCustomerInfo,
-  hasPremiumEntitlement,
-} from '@/services/purchases/premiumStore';
+import { applyCustomerInfo } from '@/services/purchases/premiumStore';
 import { revenueCat } from '@/services/purchases/revenuecat';
 import { useRouter } from 'expo-router';
 import type { CustomerInfo } from 'react-native-purchases';
@@ -21,11 +18,9 @@ const Paywall = () => {
    * directement (pas de relecture réseau) puis on rend la main.
    */
   const onPremiumObtained = (customerInfo: CustomerInfo) => {
-    if (!hasPremiumEntitlement(customerInfo)) {
-      return;
+    if (applyCustomerInfo(customerInfo)) {
+      router.back();
     }
-    applyCustomerInfo(customerInfo);
-    router.back();
   };
 
   return (

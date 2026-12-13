@@ -2,7 +2,7 @@ import type { CustomerInfo } from 'react-native-purchases';
 
 export const PREMIUM_ENTITLEMENT_ID = 'premium';
 
-type SdkModule = Pick<
+export type SdkModule = Pick<
   typeof import('react-native-purchases'),
   'default' | 'LOG_LEVEL'
 >;
@@ -27,8 +27,8 @@ export function createRevenueCat(deps: RevenueCatDeps) {
   const apiKey = deps.apiKey;
   let sdkPromise: Promise<SdkModule> | null = null;
   // Attendue par toutes les API publiques : évite d'appeler le SDK avant
-  // Purchases.configure().
-  let initPromise: Promise<void> | null = null;
+  // Purchases.configure(). Rend aussi le module, pour ne pas le recharger.
+  let initPromise: Promise<SdkModule> | null = null;
 
   const loadSdk = () => {
     if (!sdkPromise) {
@@ -41,16 +41,16 @@ export function createRevenueCat(deps: RevenueCatDeps) {
     return sdkPromise;
   };
 
-  function ensureConfigured(): Promise<void> {
-    if (!apiKey) {
-      return Promise.resolve();
-    }
+  function ensureConfigured(): Promise<SdkModule> {
     if (!initPromise) {
       initPromise = (async () => {
-        const { default: Purchases, LOG_LEVEL } = await loadSdk();
+        const sdk = await loadSdk();
         // Prod : ERROR (niveau le plus bas du SDK, pas de OFF) — Dev : DEBUG.
-        Purchases.setLogLevel(__DEV__ ? LOG_LEVEL.DEBUG : LOG_LEVEL.ERROR);
-        Purchases.configure({ apiKey });
+        sdk.default.setLogLevel(
+          __DEV__ ? sdk.LOG_LEVEL.DEBUG : sdk.LOG_LEVEL.ERROR,
+        );
+        sdk.default.configure({ apiKey: apiKey! });
+        return sdk;
       })().catch((e) => {
         // Échec d'init : on autorise une nouvelle tentative au prochain appel.
         initPromise = null;
@@ -70,8 +70,7 @@ export function createRevenueCat(deps: RevenueCatDeps) {
     if (!apiKey) {
       return undefined;
     }
-    await ensureConfigured();
-    const { default: Purchases } = await loadSdk();
+    const { default: Purchases } = await ensureConfigured();
     return fn(Purchases);
   }
 
@@ -79,27 +78,13 @@ export function createRevenueCat(deps: RevenueCatDeps) {
     return !!apiKey;
   }
 
-  async function initRevenueCat(): Promise<void> {
-    if (!apiKey) {
-      return;
-    }
-    try {
-      await ensureConfigured();
-    } catch (e) {
-      console.warn('[RevenueCat] init error', e);
-    }
-  }
-
   /**
    * Rattache le SDK au compte connecté. Tout achat doit suivre ce `logIn` :
    * l'`app_user_id` doit être l'uuid Supabase pour que le webhook écrive
    * `profiles.is_premium` (docs/plan-revenuecat.md § 0).
    */
-  function loginRevenueCat(userId: string): Promise<CustomerInfo | undefined> {
-    return withPurchases(async (Purchases) => {
-      const { customerInfo } = await Purchases.logIn(userId);
-      return customerInfo;
-    });
+  async function loginRevenueCat(userId: string): Promise<void> {
+    await withPurchases((Purchases) => Purchases.logIn(userId));
   }
 
   async function logoutRevenueCat(): Promise<void> {
@@ -120,31 +105,19 @@ export function createRevenueCat(deps: RevenueCatDeps) {
     return withPurchases((Purchases) => deps.restore(Purchases));
   }
 
-  function addCustomerInfoListener(
-    cb: (info: CustomerInfo) => void,
-  ): () => void {
+  /**
+   * Abonnement au listener du SDK. Volontairement sans désabonnement : l'appel
+   * unique (`premiumStore.initPremiumListener`) vit aussi longtemps que l'app.
+   */
+  function addCustomerInfoListener(cb: (info: CustomerInfo) => void): void {
     if (!apiKey) {
-      return () => {
-        /* */
-      };
+      return;
     }
-    let unsub: (() => void) | null = null;
-    let cancelled = false;
     ensureConfigured()
-      .then(() => loadSdk())
-      .then(({ default: Purchases }) => {
-        // Si l'appelant s'est désabonné avant la résolution, on ne s'abonne pas.
-        if (cancelled) {
-          return;
-        }
-        Purchases.addCustomerInfoUpdateListener(cb);
-        unsub = () => Purchases.removeCustomerInfoUpdateListener(cb);
-      })
+      .then(({ default: Purchases }) =>
+        Purchases.addCustomerInfoUpdateListener(cb),
+      )
       .catch((e) => console.warn('[RevenueCat] listener error', e));
-    return () => {
-      cancelled = true;
-      unsub?.();
-    };
   }
 
   /** `null` si l'URL n'est pas un lien de redemption (rien à traiter). */

@@ -2,26 +2,37 @@ import type { CustomerInfo } from 'react-native-purchases';
 import { useSyncExternalStore } from 'react';
 import { PREMIUM_ENTITLEMENT_ID, revenueCat } from './revenuecat';
 
-let isPremium = false;
-let isLoading = revenueCat.isPurchasesConfigured();
+/** État premium : un seul snapshot pour tout le module. */
+type PremiumState = { isPremium: boolean; isLoading: boolean };
+
+let state: PremiumState = {
+  isPremium: false,
+  isLoading: revenueCat.isPurchasesConfigured(),
+};
 const listeners = new Set<() => void>();
 
 function emit() {
   listeners.forEach((l) => l());
 }
 
-function setPremium(v: boolean) {
-  if (isPremium !== v) {
-    isPremium = v;
-    emit();
+/** Ne notifie que si un champ change réellement (évite les rendus inutiles). */
+function patch(next: Partial<PremiumState>) {
+  if (
+    next.isPremium === state.isPremium &&
+    next.isLoading === state.isLoading
+  ) {
+    return;
   }
+  state = { ...state, ...next };
+  emit();
 }
 
-function setLoading(v: boolean) {
-  if (isLoading !== v) {
-    isLoading = v;
-    emit();
-  }
+function setPremium(isPremium: boolean) {
+  patch({ isPremium });
+}
+
+function setLoading(isLoading: boolean) {
+  patch({ isLoading });
 }
 
 function subscribe(cb: () => void): () => void {
@@ -31,25 +42,31 @@ function subscribe(cb: () => void): () => void {
   };
 }
 
-export function getIsPremium(): boolean {
-  return isPremium;
+/** Snapshot stable : même référence tant que rien n'a changé. */
+function getState(): PremiumState {
+  return state;
 }
 
-function getIsLoading(): boolean {
-  return isLoading;
+export function getIsPremium(): boolean {
+  return state.isPremium;
 }
 
 /** L'entitlement premium est-il actif dans ce `customerInfo` ? */
-export function hasPremiumEntitlement(info: CustomerInfo): boolean {
+function hasPremiumEntitlement(info: CustomerInfo): boolean {
   return !!info.entitlements.active[PREMIUM_ENTITLEMENT_ID];
 }
 
 /**
  * Applique un `customerInfo` déjà en main (listener SDK, paywall, restore) :
  * évite un aller-retour réseau pour relire ce que l'appelant vient de recevoir.
+ *
+ * Renvoie l'état appliqué, pour que l'appelant n'ait pas à refaire le test
+ * d'entitlement que cette fonction vient de faire.
  */
-export function applyCustomerInfo(info: CustomerInfo): void {
-  setPremium(hasPremiumEntitlement(info));
+export function applyCustomerInfo(info: CustomerInfo): boolean {
+  const isPremium = hasPremiumEntitlement(info);
+  setPremium(isPremium);
+  return isPremium;
 }
 
 let inFlightRefresh: Promise<void> | null = null;
@@ -84,11 +101,20 @@ export function refreshPremium(): Promise<void> {
   return inFlightRefresh;
 }
 
+/**
+ * Restaure les achats puis applique le résultat. La sentinelle `undefined` de
+ * `restorePurchases` (clé API absente) reste confinée ici : l'appelant reçoit
+ * simplement l'état premium obtenu.
+ */
+export async function restoreAndApply(): Promise<boolean> {
+  const info = await revenueCat.restorePurchases();
+  return info ? applyCustomerInfo(info) : false;
+}
+
 let listenerInitialized = false;
 
 export function initPremiumListener(): void {
   if (!revenueCat.isPurchasesConfigured()) {
-    setLoading(false);
     return;
   }
   // StrictMode / Fast Refresh : un seul abonnement au listener.
@@ -100,8 +126,10 @@ export function initPremiumListener(): void {
   refreshPremium();
 }
 
-export function usePremium() {
-  const premium = useSyncExternalStore(subscribe, getIsPremium, () => false);
-  const loading = useSyncExternalStore(subscribe, getIsLoading, () => false);
-  return { isPremium: premium, isLoading: loading, refresh: refreshPremium };
+/**
+ * État premium réactif. Un seul `useSyncExternalStore` : `isPremium` et
+ * `isLoading` sont publiés ensemble, donc un abonnement par composant.
+ */
+export function usePremium(): PremiumState {
+  return useSyncExternalStore(subscribe, getState, getState);
 }
