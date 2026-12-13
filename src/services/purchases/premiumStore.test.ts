@@ -2,7 +2,6 @@
    il faut recharger les modules (jest.resetModules) pour repartir d'un état
    premium vierge entre les tests. */
 jest.mock('./revenuecat', () => ({
-  PREMIUM_ENTITLEMENT_ID: 'premium',
   revenueCat: {
     isPurchasesConfigured: () => true,
     getCustomerInfo: jest.fn(),

@@ -1,5 +1,5 @@
 import { VStack } from '@/components/ui/vstack';
-import { usePremium } from '@/services/purchases/premiumStore';
+import { useIsPremium } from '@/services/purchases/premiumStore';
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import {
@@ -11,7 +11,7 @@ import {
 
 const AdMobInscriptionsBanner = () => {
   const [nonPersonalizedAdsOnly, setNonPersonalizedAdsOnly] = useState(false);
-  const { isPremium } = usePremium();
+  const isPremium = useIsPremium();
 
   const fetchConsent = async () => {
     const { createAPersonalisedAdsProfile, selectPersonalisedAds } =

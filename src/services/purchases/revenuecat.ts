@@ -1,7 +1,5 @@
 import { createRevenueCat } from './revenuecat.common';
 
-export { PREMIUM_ENTITLEMENT_ID } from './revenuecat.common';
-
 // Import dynamique du SDK uniquement quand nécessaire, pour alléger le bundle
 // initial web. Le cache de la promesse et sa remise à zéro après un import
 // échoué sont tenus par `createRevenueCat` : mémoriser ici une promesse rejetée

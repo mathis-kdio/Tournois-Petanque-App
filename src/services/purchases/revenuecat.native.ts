@@ -1,8 +1,6 @@
 import { Platform } from 'react-native';
 import Purchases, { LOG_LEVEL } from 'react-native-purchases';
-import { createRevenueCat } from './revenuecat.common';
-
-export { PREMIUM_ENTITLEMENT_ID } from './revenuecat.common';
+import { createRevenueCat, type SdkModule } from './revenuecat.common';
 
 const API_KEY = Platform.select({
   ios: process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY,
@@ -10,9 +8,10 @@ const API_KEY = Platform.select({
   default: undefined,
 });
 
-const loadSdk = async (): Promise<
-  Pick<typeof import('react-native-purchases'), 'default' | 'LOG_LEVEL'>
-> => ({ default: Purchases, LOG_LEVEL });
+const loadSdk = async (): Promise<SdkModule> => ({
+  default: Purchases,
+  LOG_LEVEL,
+});
 
 /** API RevenueCat de la plateforme native (SDK importé statiquement). */
 export const revenueCat = createRevenueCat({

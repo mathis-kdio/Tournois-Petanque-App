@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import type { CustomerInfo } from 'react-native-purchases';
-import { PREMIUM_ENTITLEMENT_ID, revenueCat } from './revenuecat';
+import { revenueCat } from './revenuecat';
+import { PREMIUM_ENTITLEMENT_ID } from './revenuecat.common';
 
-/** État premium : un seul snapshot pour tout le module. */
 type PremiumState = { isPremium: boolean; isLoading: boolean };
 
 let state: PremiumState = {
@@ -16,13 +16,14 @@ function emit() {
 }
 
 function patch(next: Partial<PremiumState>) {
+  const merged = { ...state, ...next };
   if (
-    next.isPremium === state.isPremium &&
-    next.isLoading === state.isLoading
+    merged.isPremium === state.isPremium &&
+    merged.isLoading === state.isLoading
   ) {
     return;
   }
-  state = { ...state, ...next };
+  state = merged;
   emit();
 }
 
@@ -41,8 +42,8 @@ function subscribe(cb: () => void): () => void {
   };
 }
 
-function getState(): PremiumState {
-  return state;
+function getIsLoading(): boolean {
+  return state.isLoading;
 }
 
 export function getIsPremium(): boolean {
@@ -116,6 +117,10 @@ export function initPremiumListener(): void {
   refreshPremium();
 }
 
-export function usePremium(): PremiumState {
-  return useSyncExternalStore(subscribe, getState, getState);
+export function useIsPremium(): boolean {
+  return useSyncExternalStore(subscribe, getIsPremium, getIsPremium);
+}
+
+export function usePremiumLoading(): boolean {
+  return useSyncExternalStore(subscribe, getIsLoading, getIsLoading);
 }

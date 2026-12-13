@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { refreshPremium } from './premiumStore';
 import { revenueCat } from './revenuecat';
+import type { RedemptionOutcome } from './revenuecat.common';
 import { subscribeSessionLink, type SessionLinkState } from './sessionLink';
 
 // Garde anti-double exécution (StrictMode, remontage).
@@ -31,9 +32,7 @@ export function useWebPurchaseRedemption() {
       }
       redemptionAttempted = true;
 
-      let outcome: Awaited<
-        ReturnType<typeof revenueCat.redeemWebPurchaseFromUrl>
-      >;
+      let outcome: RedemptionOutcome;
       try {
         outcome = await revenueCat.redeemWebPurchaseFromUrl(href);
       } catch (e) {

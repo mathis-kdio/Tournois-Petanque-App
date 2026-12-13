@@ -6,7 +6,11 @@ import { LoaderIcon, StarIcon } from '@/components/ui/icon';
 import { ScrollView } from '@/components/ui/scroll-view';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
-import { restoreAndApply, usePremium } from '@/services/purchases/premiumStore';
+import {
+  restoreAndApply,
+  useIsPremium,
+  usePremiumLoading,
+} from '@/services/purchases/premiumStore';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -30,7 +34,8 @@ const openStoreSubscriptions = () => {
 const Abonnement = () => {
   const { t } = useTranslation();
   const router = useRouter();
-  const { isPremium, isLoading } = usePremium();
+  const isPremium = useIsPremium();
+  const isLoading = usePremiumLoading();
   const [restoring, setRestoring] = useState(false);
 
   const restaurer = async () => {
