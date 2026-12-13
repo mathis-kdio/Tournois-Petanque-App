@@ -201,22 +201,23 @@ export function useSyncTrigger() {
     let cancelled = false;
 
     (async () => {
-      if (!isPremium) {
-        if (!cancelled) setIsRecovering(false);
-        return;
-      }
-
       let plan: LoginSyncPlan | null = null;
       try {
         // Adoption AVANT tout cycle : purge des lignes syncées du compte
         // précédent, éventuel choix « fusionner / remplacer ».
+        //
+        // Volontairement hors du gate premium : sans elle, un appareil partagé
+        // garde les données du compte d'avant pour un utilisateur non abonné.
         plan = await prepareLoginSync(userId);
       } catch (err) {
         console.warn('[sync] sync de login échouée:', err);
       }
 
       if (cancelled) return;
-      if (plan === null) {
+
+      // Les cycles, eux, restent réservés au premium : l'adoption est faite et
+      // la RLS refuserait de toute façon la lecture.
+      if (!isPremium || plan === null) {
         setIsRecovering(false);
         return;
       }
