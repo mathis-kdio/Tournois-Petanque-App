@@ -106,4 +106,13 @@ describe('premiumStore', () => {
     cb(inactiveInfo);
     expect(store.getIsPremium()).toBe(false);
   });
+
+  it("resetPremium oublie le compte précédent au changement d'identité", () => {
+    const { store } = load();
+    store.applyCustomerInfo(activeInfo);
+    expect(store.getIsPremium()).toBe(true);
+
+    store.resetPremium();
+    expect(store.getIsPremium()).toBe(false);
+  });
 });

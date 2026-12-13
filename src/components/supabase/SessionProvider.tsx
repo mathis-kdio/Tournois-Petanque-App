@@ -1,4 +1,7 @@
-import { refreshPremium } from '@/services/purchases/premiumStore';
+import {
+  refreshPremium,
+  resetPremium,
+} from '@/services/purchases/premiumStore';
 import { revenueCat } from '@/services/purchases/revenuecat';
 import {
   markSessionLinked,
@@ -50,6 +53,7 @@ export const AuthProvider = ({ children }: any) => {
     if (linkedUserId.current === userId) {
       return;
     }
+    resetPremium();
     linkedUserId.current = userId;
     linkRevenueCat(userId).catch((e) => {
       if (linkedUserId.current === userId) {

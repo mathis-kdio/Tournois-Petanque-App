@@ -69,6 +69,13 @@ export function applyCustomerInfo(info: CustomerInfo): boolean {
   return isPremium;
 }
 
+export function resetPremium(): void {
+  patch({
+    isPremium: false,
+    isLoading: revenueCat.isPurchasesConfigured(),
+  });
+}
+
 let inFlightRefresh: Promise<void> | null = null;
 
 async function doRefreshPremium(): Promise<void> {
