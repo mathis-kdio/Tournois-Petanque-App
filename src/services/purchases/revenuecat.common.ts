@@ -83,6 +83,12 @@ export function createRevenueCat(deps: RevenueCatDeps) {
   };
 
   function ensureConfigured(): Promise<SdkModule> {
+    // Copie locale : c'est la seule façon de garder le type `string` dans la
+    // closure asynchrone (la garde `!apiKey` des appelants ne se propage pas).
+    const key = apiKey;
+    if (!key) {
+      return Promise.reject(new Error('[RevenueCat] clé API absente'));
+    }
     if (!initPromise) {
       initPromise = (async () => {
         const sdk = await loadSdk();
@@ -90,7 +96,7 @@ export function createRevenueCat(deps: RevenueCatDeps) {
         sdk.default.setLogLevel(
           __DEV__ ? sdk.LOG_LEVEL.DEBUG : sdk.LOG_LEVEL.ERROR,
         );
-        sdk.default.configure({ apiKey: apiKey! });
+        sdk.default.configure({ apiKey: key });
         return sdk;
       })().catch((e) => {
         // Échec d'init : on autorise une nouvelle tentative au prochain appel.
@@ -183,10 +189,9 @@ export function createRevenueCat(deps: RevenueCatDeps) {
     if (!redemption) {
       return { outcome: 'ignored' };
     }
-    // Le SDK renvoie le `customerInfo` à jour sur SUCCESS : l'appeler applique
-    // l'état sans relecture réseau (même principe que le paywall natif).
+    // Le `Record` est exhaustif sur l'enum : pas de branche par défaut à écrire.
     return {
-      outcome: REDEMPTION_OUTCOME[redemption.result] ?? 'failed',
+      outcome: REDEMPTION_OUTCOME[redemption.result],
       customerInfo:
         redemption.result === 'SUCCESS' ? redemption.customerInfo : undefined,
     };
