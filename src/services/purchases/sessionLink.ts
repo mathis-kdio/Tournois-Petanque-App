@@ -49,7 +49,16 @@ export function subscribeSessionLink(
   listener: (state: SessionLinkState) => void,
 ): () => void {
   listeners.add(listener);
-  listener(state);
+  try {
+    listener(state);
+  } catch (e) {
+    // L'erreur remonte à React (comportement d'un `useEffect`), mais le
+    // listener n'est pas laissé en place : sinon l'abonnement fuit et il
+    // recevrait les publications suivantes malgré son échec.
+    listeners.delete(listener);
+    console.warn('[sessionLink] listener error', e);
+    throw e;
+  }
   return () => {
     listeners.delete(listener);
   };

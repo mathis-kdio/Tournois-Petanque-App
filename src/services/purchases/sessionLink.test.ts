@@ -4,6 +4,7 @@
  */
 
 type SessionLinkModule = typeof import('./sessionLink');
+type SessionLinkState = import('./sessionLink').SessionLinkState;
 
 /**
  * L'état est un singleton de module : chaque test repart d'un module neuf pour
@@ -67,5 +68,23 @@ describe('sessionLink', () => {
     unsubscribe();
 
     expect(redeemedFor).toBe('user-6');
+  });
+
+  it("n'abonne pas un listener qui jette à l'abonnement", () => {
+    const { markSessionLinked, subscribeSessionLink } = freshModule();
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const statuses: string[] = [];
+    const listener = (s: SessionLinkState) => {
+      statuses.push(s.status);
+      throw new Error('boom');
+    };
+
+    // L'erreur remonte (un `useEffect` la verrait), sans laisser de fuite.
+    expect(() => subscribeSessionLink(listener)).toThrow('boom');
+
+    markSessionLinked('user-7');
+    expect(statuses).toEqual(['pending']);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
