@@ -16,6 +16,9 @@ let attemptedUrl: string | null = null;
 /** Délai d'un nouvel essai après un échec transitoire de la redemption. */
 const RETRY_DELAY_MS = 5_000;
 
+/** Nombre maximal de nouveaux essais pour une même URL de retour. */
+const MAX_REDEMPTION_TRIES = 3;
+
 /**
  * Traite le lien de retour du paywall web (redemption link RevenueCat).
  *
@@ -32,7 +35,9 @@ export function useWebPurchaseRedemption() {
 
     const href = window.location.href;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    let retried = false;
+    // Essais déjà consommés pour cette URL : le compteur remplace un simple
+    // booléen, qui bloquait définitivement au deuxième échec transitoire.
+    let tries = 0;
     let lastLink: SessionLinkState | null = null;
 
     const attempt = async (link: SessionLinkState) => {
@@ -72,19 +77,28 @@ export function useWebPurchaseRedemption() {
           void refreshPremium();
         }
       } else if (outcome === 'retryable') {
-        // Échec transitoire : l'URL reste intacte et la garde est rouverte,
-        // sinon plus aucun essai n'est possible dans la session (le lien de
-        // session n'est pas republié pour ce compte).
-        attemptedUrl = null;
         console.warn('[RevenueCat] redemption web transitoirement échouée');
-        if (!retried) {
-          retried = true;
-          retryTimer = setTimeout(() => {
-            retryTimer = null;
-            if (lastLink) {
-              void attempt(lastLink);
-            }
-          }, RETRY_DELAY_MS);
+        // Échec transitoire : l'URL reste intacte. Chaque nouvel essai consomme
+        // une tentative, et au-delà du plafond on s'arrête : sans cela le timer
+        // relancerait la même URL indéfiniment. La garde est rouverte après
+        // chaque échec transitoire, car le lien de session n'est pas republié
+        // pour ce compte : le timer est le seul moyen de retenter.
+        if (tries < MAX_REDEMPTION_TRIES) {
+          tries += 1;
+          attemptedUrl = null;
+          // Un seul timer à la fois : deux essais ne peuvent pas s'empiler.
+          if (!retryTimer) {
+            retryTimer = setTimeout(() => {
+              retryTimer = null;
+              if (lastLink) {
+                void attempt(lastLink);
+              }
+            }, RETRY_DELAY_MS);
+          }
+        } else {
+          console.warn(
+            '[RevenueCat] redemption web : nombre maximal de tentatives atteint',
+          );
         }
       } else {
         console.warn('[RevenueCat] redemption web échouée :', outcome);
