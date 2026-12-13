@@ -225,6 +225,27 @@ export function useSyncTrigger() {
     [userId],
   );
 
+  // ─── 0. Réinitialisation à chaque changement de compte ─────────────────────
+  // Ces états décrivent une session utilisateur : ils ne doivent pas survivre
+  // à un changement de compte. Un prompt d'adoption armé avant un logout
+  // bloquerait sinon silencieusement tous les cycles du compte suivant
+  // (`if (adoptionPromptRef.current) return`), et AccountDeletedDialog
+  // — dont la fermeture est un no-op — resterait ouvert après le signOut.
+  //
+  // react-hooks/set-state-in-effect vise les cascades de rendus d'un effet de
+  // synchronisation : ici la réinitialisation n'a lieu qu'au changement
+  // d'identité (une fois par compte), et l'alternative préconisée par React
+  // (un composant keyé par userId, donc remonté) sortirait du périmètre.
+  useEffect(() => {
+    adoptionPromptRef.current = null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setAdoptionPrompt(null);
+    setAccountDeleted(false);
+    setIsRecovering(false);
+    setRecoveredCount(0);
+    lastSyncRef.current = 0;
+  }, [userId]);
+
   // ─── 1. Ouverture de l'app / login : adoption puis cycle ────────────────────
   // Le timer de debounce vit dans la portée de l'effet : la cleanup ferme
   // dessus directement au lieu de lire un ref mutable, ce qui garantit que
