@@ -10,6 +10,9 @@ import { subscribeSessionLink, type SessionLinkState } from './sessionLink';
 // peuvent pas passer tous les deux.
 let redemptionAttempted = false;
 
+/** Délai d'un nouvel essai après un échec transitoire de la redemption. */
+const RETRY_DELAY_MS = 5_000;
+
 /**
  * Traite le lien de retour du paywall web (redemption link RevenueCat).
  *
@@ -25,8 +28,12 @@ export function useWebPurchaseRedemption() {
     }
 
     const href = window.location.href;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let retried = false;
+    let lastLink: SessionLinkState | null = null;
 
     const attempt = async (link: SessionLinkState) => {
+      lastLink = link;
       if (link.status !== 'linked' || redemptionAttempted) {
         return;
       }
@@ -48,7 +55,20 @@ export function useWebPurchaseRedemption() {
       if (outcome === 'redeemed') {
         refreshPremium();
       } else if (outcome === 'retryable') {
+        // Échec transitoire : l'URL reste intacte et la garde est rouverte,
+        // sinon plus aucun essai n'est possible dans la session (le lien de
+        // session n'est pas republié pour ce compte).
+        redemptionAttempted = false;
         console.warn('[RevenueCat] redemption web transitoirement échouée');
+        if (!retried) {
+          retried = true;
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            if (lastLink) {
+              void attempt(lastLink);
+            }
+          }, RETRY_DELAY_MS);
+        }
       } else {
         console.warn('[RevenueCat] redemption web échouée :', outcome);
       }
@@ -59,8 +79,15 @@ export function useWebPurchaseRedemption() {
       }
     };
 
-    return subscribeSessionLink((link) => {
+    const unsubscribe = subscribeSessionLink((link) => {
       void attempt(link);
     });
+
+    return () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+      }
+      unsubscribe();
+    };
   }, []);
 }
