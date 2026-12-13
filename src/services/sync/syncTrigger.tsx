@@ -24,7 +24,7 @@
 
 import { useAuth } from '@/components/supabase/SessionProvider';
 import { onSyncWrite } from '@/db/sync/writeBus';
-import { usePremium } from '@/services/purchases/premiumStore';
+import { refreshPremium, usePremium } from '@/services/purchases/premiumStore';
 import {
   isAutoSyncActive,
   isSyncAllowed,
@@ -326,7 +326,7 @@ export function useSyncTrigger() {
       isOnlineRef.current = online;
 
       if (online && !wasOnline) {
-        runCycle('network_restored');
+        void refreshPremium().then(() => runCycle('network_restored'));
       }
     });
 
