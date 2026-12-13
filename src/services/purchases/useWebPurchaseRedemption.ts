@@ -4,11 +4,6 @@ import { refreshPremium } from './premiumStore';
 import { revenueCat } from './revenuecat';
 import { subscribeSessionLink, type SessionLinkState } from './sessionLink';
 
-// Valeurs de WebPurchaseRedemptionResultType (enum runtime) : comparées en
-// littéral pour ne pas importer react-native-purchases statiquement sur web.
-const RESULT_SUCCESS = 'SUCCESS';
-const RESULT_ERROR = 'ERROR';
-
 // Garde anti-double exécution (StrictMode, remontage).
 // Posée de façon synchrone avant le premier await : deux appels concurrents ne
 // peuvent pas passer tous les deux.
@@ -36,9 +31,11 @@ export function useWebPurchaseRedemption() {
       }
       redemptionAttempted = true;
 
-      let res: Awaited<ReturnType<typeof revenueCat.redeemWebPurchaseFromUrl>>;
+      let outcome: Awaited<
+        ReturnType<typeof revenueCat.redeemWebPurchaseFromUrl>
+      >;
       try {
-        res = await revenueCat.redeemWebPurchaseFromUrl(href);
+        outcome = await revenueCat.redeemWebPurchaseFromUrl(href);
       } catch (e) {
         // Erreur transitoire : nouvelle tentative autorisée.
         redemptionAttempted = false;
@@ -46,18 +43,19 @@ export function useWebPurchaseRedemption() {
         return;
       }
 
-      if (!res) {
-        return; // pas un lien de redemption
+      if (outcome === 'ignored') {
+        return; // pas un lien de redemption : URL intacte, rien à signaler
       }
-      if (res.result === RESULT_SUCCESS) {
+      if (outcome === 'redeemed') {
         refreshPremium();
-        window.history.replaceState({}, '', window.location.pathname);
-        return;
+      } else if (outcome === 'retryable') {
+        console.warn('[RevenueCat] redemption web transitoirement échouée');
+      } else {
+        console.warn('[RevenueCat] redemption web échouée :', outcome);
       }
-      console.warn('[RevenueCat] redemption web échouée :', res.result);
-      if (res.result !== RESULT_ERROR) {
-        // Échec définitif : on nettoie l'URL pour ne pas retenter en boucle.
-        // Une erreur transitoire la laisse intacte pour un nouvel essai.
+      // Échec définitif : on nettoie l'URL pour ne pas retenter en boucle.
+      // Une erreur transitoire la laisse intacte pour un nouvel essai.
+      if (outcome !== 'retryable') {
         window.history.replaceState({}, '', window.location.pathname);
       }
     };

@@ -1,4 +1,7 @@
-import type { CustomerInfo } from 'react-native-purchases';
+import type {
+  CustomerInfo,
+  WebPurchaseRedemptionResultType,
+} from 'react-native-purchases';
 
 export const PREMIUM_ENTITLEMENT_ID = 'premium';
 
@@ -17,6 +20,35 @@ interface RevenueCatDeps {
   /** true sur web (redemption links), false sur natif. */
   supportsWebRedemption: boolean;
 }
+
+/**
+ * Résultat d'une tentative de redemption, explicite pour l'appelant : les trois
+ * causes d'« aucun achat à traiter » n'ont pas la même réaction attendue.
+ */
+export type RedemptionOutcome =
+  /** Pas un lien de redemption, ou plateforme/configuration sans redemption. */
+  | 'ignored'
+  /** Achat rattaché au compte. */
+  | 'redeemed'
+  /** Échec transitoire : laisser l'URL intacte pour un nouvel essai. */
+  | 'retryable'
+  /** Échec définitif : nettoyer l'URL pour ne pas retenter en boucle. */
+  | 'failed';
+
+/**
+ * `Record` exhaustif sur l'enum du SDK : un nouveau membre casse la compilation
+ * ici plutôt que de tomber silencieusement dans une branche par défaut.
+ */
+const REDEMPTION_OUTCOME: Record<
+  WebPurchaseRedemptionResultType,
+  RedemptionOutcome
+> = {
+  SUCCESS: 'redeemed',
+  ERROR: 'retryable',
+  PURCHASE_BELONGS_TO_OTHER_USER: 'failed',
+  INVALID_TOKEN: 'failed',
+  EXPIRED: 'failed',
+};
 
 /**
  * Logique RevenueCat commune aux plateformes. Les différences (clé API, façon
@@ -120,22 +152,25 @@ export function createRevenueCat(deps: RevenueCatDeps) {
       .catch((e) => console.warn('[RevenueCat] listener error', e));
   }
 
-  /** `null` si l'URL n'est pas un lien de redemption (rien à traiter). */
-  async function redeemWebPurchaseFromUrl(url: string) {
+  async function redeemWebPurchaseFromUrl(
+    url: string,
+  ): Promise<RedemptionOutcome> {
     if (!deps.supportsWebRedemption) {
-      return null;
+      return 'ignored';
     }
     const result = await withPurchases(async (Purchases) => {
       const redemption = await Purchases.parseAsWebPurchaseRedemption(url);
       return redemption ? Purchases.redeemWebPurchase(redemption) : null;
     });
-    // `undefined` = clé API absente : aucun achat à rattacher.
-    return result ?? null;
+    // `undefined` = clé API absente ; `null` = pas un lien de redemption.
+    if (!result) {
+      return 'ignored';
+    }
+    return REDEMPTION_OUTCOME[result.result] ?? 'failed';
   }
 
   return {
     isPurchasesConfigured,
-    initRevenueCat,
     loginRevenueCat,
     logoutRevenueCat,
     getCustomerInfo,
