@@ -311,13 +311,25 @@ export async function forceLogoutAndPurge(userId: string): Promise<void> {
  * écritures locales non synchronisées seraient purgées localement en même
  * temps que le compte distant, sans avertissement. Lève une erreur si
  * l'outbox n'est pas vide.
+ *
+ * `{ force: true }` ignore cette vérification, sur confirmation explicite de
+ * l'utilisateur — même logique que forceLogoutAndPurge. La synchro étant
+ * réservée aux abonnés, un compte non Premium avec des données locales ne peut
+ * jamais vider son outbox : sans cette échappatoire, la suppression du compte
+ * (droit à l'effacement) deviendrait impossible. Les lignes non synchronisées
+ * sont alors définitivement perdues, c'est le choix assumé.
  */
-export async function deleteAccountAndPurge(userId: string): Promise<void> {
-  const unsyncedCount = await countUnsynced();
-  if (unsyncedCount > 0) {
-    throw new Error(
-      `Suppression bloquée : ${unsyncedCount} ligne(s) non synchronisée(s).`,
-    );
+export async function deleteAccountAndPurge(
+  userId: string,
+  opts?: { force?: boolean },
+): Promise<void> {
+  if (!opts?.force) {
+    const unsyncedCount = await countUnsynced();
+    if (unsyncedCount > 0) {
+      throw new Error(
+        `Suppression bloquée : ${unsyncedCount} ligne(s) non synchronisée(s).`,
+      );
+    }
   }
   const { error } = await supabaseClient.rpc('delete_own_account');
   if (error) throw error;

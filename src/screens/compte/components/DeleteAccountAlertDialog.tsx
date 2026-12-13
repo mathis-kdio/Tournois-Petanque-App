@@ -36,6 +36,9 @@ export interface Props {
 const getErrorMessage = (err: unknown): string =>
   err instanceof Error ? err.message : String(err);
 
+/** Préfixe de l'erreur levée par deleteAccountAndPurge quand l'outbox n'est pas vide. */
+const SUPPRESSION_BLOQUEE = 'Suppression bloquée';
+
 const DeleteAccountAlertDialog: React.FC<Props> = ({
   deleteAccountOpen,
   setDeleteAccountOpen,
@@ -53,6 +56,63 @@ const DeleteAccountAlertDialog: React.FC<Props> = ({
     setDeleteAccountOpen(false);
     setPassword('');
     setPasswordIncorrect(false);
+  };
+
+  /**
+   * Fin de flux commune aux deux suppressions (normale et forcée) : RPC de
+   * suppression du compte + purge locale + déconnexion, retour à l'accueil,
+   * puis libération de l'indicateur d'action.
+   *
+   * Si l'outbox n'a pas pu être vidée et que la suppression n'était pas
+   * forcée, l'indicateur reste actif et la décision revient à l'utilisateur.
+   */
+  const supprimerEtRentrer = async (userId: string, force: boolean) => {
+    try {
+      await deleteAccountAndPurge(userId, force ? { force: true } : undefined);
+      router.navigate('.');
+    } catch (err) {
+      if (!force && getErrorMessage(err).startsWith(SUPPRESSION_BLOQUEE)) {
+        proposerSuppressionForcee(userId);
+        return;
+      }
+      Alert.alert(
+        t('erreur_inattendue', {
+          erreur: getErrorMessage(err),
+        }),
+      );
+    }
+    setActionLoading(false);
+  };
+
+  /**
+   * L'outbox n'a pas pu être vidée : la synchro est réservée aux abonnés, donc
+   * le push est refusé (RLS) et les lignes locales resteront non
+   * synchronisées. La suppression du compte reste un droit, mais elle emporte
+   * ces données : elle exige donc une confirmation explicite (même logique que
+   * le « se déconnecter quand même » du logout).
+   */
+  const proposerSuppressionForcee = (userId: string) => {
+    Alert.alert(
+      t('supprimer_compte_force_titre'),
+      t('supprimer_compte_force_texte'),
+      [
+        {
+          text: t('annuler'),
+          style: 'cancel',
+          onPress: () => setActionLoading(false),
+        },
+        {
+          text: t('supprimer_quand_meme'),
+          style: 'destructive',
+          onPress: () => {
+            void supprimerEtRentrer(userId, true);
+          },
+        },
+      ],
+      // Android : pas de fermeture par appui hors du dialogue, sinon
+      // l'indicateur d'action resterait actif sans décision.
+      { cancelable: false },
+    );
   };
 
   const supprimerCompte = async () => {
@@ -76,27 +136,18 @@ const DeleteAccountAlertDialog: React.FC<Props> = ({
 
       close();
       setActionLoading(true);
-      try {
-        // La suppression vérifie l'outbox : on tente d'abord une synchro
-        // forcée pour vider l'outbox, et l'erreur « non synchronisée(s) »
-        // reste un blocage explicite plutôt qu'une perte silencieuse.
-        await syncCycle({ userId: user.id });
-        await deleteAccountAndPurge(user.id);
-        router.navigate('.');
-      } catch (err) {
-        Alert.alert(
-          t('erreur_inattendue', {
-            erreur: getErrorMessage(err),
-          }),
-        );
-      }
-      setActionLoading(false);
+      // La suppression vérifie l'outbox : on tente d'abord une synchro
+      // forcée pour vider l'outbox, et l'erreur « non synchronisée(s) »
+      // reste un blocage explicite plutôt qu'une perte silencieuse.
+      await syncCycle({ userId: user.id });
+      await supprimerEtRentrer(user.id, false);
     } catch (err) {
       Alert.alert(
         t('erreur_inattendue', {
           erreur: getErrorMessage(err),
         }),
       );
+      setActionLoading(false);
       setStepUpLoading(false);
     }
   };

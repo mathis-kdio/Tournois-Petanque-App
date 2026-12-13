@@ -8,7 +8,8 @@
  *  - checkLogout : outbox vide / non vide ;
  *  - adoptReplace : purge totale + pull ;
  *  - logoutAndPurge : purge + signOut ;
- *  - deleteAccountAndPurge : RPC + purge + signOut, échec RPC ;
+ *  - deleteAccountAndPurge : RPC + purge + signOut, échec RPC, outbox non vide
+ *    (bloquée par défaut, forcée sur confirmation explicite) ;
  *  - journal des purges (purgeLog).
  */
 
@@ -378,6 +379,23 @@ describe('syncAccount', () => {
       expect(mockRpc).not.toHaveBeenCalled();
       expect(mockDb.delete).not.toHaveBeenCalled();
       expect(mockSignOut).not.toHaveBeenCalled();
+    });
+
+    it('force la suppression malgré une outbox non vide (confirmation explicite)', async () => {
+      // Compte non abonné : le push est refusé par la RLS, l'outbox ne se
+      // videra jamais. La suppression forcée assume la perte des lignes
+      // locales — elle n'est proposée qu'après une seconde confirmation.
+      mockSelectWhereFn.mockResolvedValue([{ count: 2 }]);
+
+      await deleteAccountAndPurge(USER_ID, { force: true });
+
+      expect(mockRpc).toHaveBeenCalledWith('delete_own_account');
+      expect(mockDb.delete).toHaveBeenCalledTimes(13);
+      expect(mockSignOut).toHaveBeenCalledTimes(1);
+      expect(mockSetItem).toHaveBeenCalledWith(
+        'syncPurgeLogKey',
+        expect.stringContaining('account_deleted_purge'),
+      );
     });
 
     it('ne purge rien si la RPC échoue', async () => {
