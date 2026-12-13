@@ -10,7 +10,7 @@ import { useAutoSyncEnabled } from '../hooks/useAutoSyncEnabled';
 const AutoSyncToggle = () => {
   const { t } = useTranslation();
   const { isPremium, guard } = usePremiumAccess();
-  const { enabled, toggle } = useAutoSyncEnabled();
+  const { enabled, isLoading, toggle } = useAutoSyncEnabled();
 
   // Ligne verrouillée : le press ouvre le paywall (le switch reste désactivé).
   const locked = !isPremium;
@@ -42,7 +42,7 @@ const AutoSyncToggle = () => {
         <StyledSwitch
           value={!locked && enabled}
           onValueChange={toggle}
-          disabled={locked}
+          disabled={locked || isLoading}
           thumbColor={'#ffffff'}
           activeThumbColor={'#ffffff'}
           ios_backgroundColor={'#ffffff'}

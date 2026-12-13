@@ -6,12 +6,12 @@ import { useEffect, useState } from 'react';
 
 /** Réglage local de la synchro auto. Le verrou premium est porté par `usePremiumAccess`. */
 export function useAutoSyncEnabled() {
-  const [enabled, setEnabled] = useState(true);
+  const [stored, setStored] = useState<boolean | undefined>(undefined);
 
   useEffect(() => {
     let cancelled = false;
-    getAutoSyncEnabled().then((v) => {
-      if (!cancelled) setEnabled(v);
+    getAutoSyncEnabled().then((value) => {
+      if (!cancelled) setStored(value);
     });
     return () => {
       cancelled = true;
@@ -19,15 +19,17 @@ export function useAutoSyncEnabled() {
   }, []);
 
   const toggle = async (value: boolean) => {
-    const previous = enabled;
-    setEnabled(value);
     try {
       await setAutoSyncEnabled(value);
+      setStored(value);
     } catch (e) {
-      setEnabled(previous);
       console.warn('[autoSync] persist error', e);
     }
   };
 
-  return { enabled, toggle };
+  return {
+    enabled: stored ?? true,
+    isLoading: stored === undefined,
+    toggle,
+  };
 }
