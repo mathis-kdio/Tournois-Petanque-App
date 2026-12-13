@@ -25,6 +25,13 @@ DECLARE
   v_updated integer;
   v_exists boolean;
 BEGIN
+  -- Garde anti-rejeu. RevenueCat renseigne toujours event_timestamp_ms : un
+  -- event sans horodatage n'a pas sa place dans une comparaison d'ordre.
+  -- L'ignorer est préférable à le laisser passer — un REFUND rejoué sans date
+  -- révoquerait un RENEWAL plus récent déjà appliqué, et un `p_event_at IS NULL`
+  -- seul rendait justement la condition vraie. Il sort alors en 'stale'.
+  -- (Si 0006 est déjà appliquée sur un projet distant, ce correctif demande une
+  -- 0007 : une migration livrée n'est pas réécrite.)
   UPDATE public.profiles p
      SET is_premium = coalesce(p_is_premium, p.is_premium),
          premium_expires_at = CASE
@@ -34,11 +41,8 @@ BEGIN
          premium_event_at = coalesce(p_event_at, p.premium_event_at),
          revenuecat_app_user_id = p_app_user_id::text
    WHERE p.id = p_app_user_id
-     AND (
-       p_event_at IS NULL
-       OR p.premium_event_at IS NULL
-       OR p_event_at >= p.premium_event_at
-     );
+     AND p_event_at IS NOT NULL
+     AND (p.premium_event_at IS NULL OR p_event_at >= p.premium_event_at);
 
   GET DIAGNOSTICS v_updated = ROW_COUNT;
   IF v_updated > 0 THEN
