@@ -7,8 +7,27 @@ import {
 } from './event.ts';
 
 describe('analyseEvent - entitlements visés', () => {
-  it('applique un event sans identifiant d entitlement', () => {
-    const analysis = analyseEvent({ type: 'RENEWAL' });
+  it('ignore un event qui ne cite aucun entitlement', () => {
+    // Fail-closed : l'absence d'identifiant ne vaut pas « premium ».
+    expect(analyseEvent({ type: 'RENEWAL' })).toEqual({
+      skipped: 'other entitlement',
+    });
+    expect(analyseEvent({ type: 'RENEWAL', entitlement_ids: null })).toEqual({
+      skipped: 'other entitlement',
+    });
+  });
+
+  it('ignore un event dont entitlement_ids est vide', () => {
+    expect(analyseEvent({ type: 'RENEWAL', entitlement_ids: [] })).toEqual({
+      skipped: 'other entitlement',
+    });
+  });
+
+  it('applique un event dont entitlement_ids vaut premium', () => {
+    const analysis = analyseEvent({
+      type: 'RENEWAL',
+      entitlement_ids: ['premium'],
+    });
     expect(analysis).toEqual({
       isPremium: true,
       expiresAt: undefined,
@@ -39,6 +58,12 @@ describe('analyseEvent - entitlements visés', () => {
     });
     expect(isIgnored(analysis)).toBe(false);
   });
+
+  it('ignore un event v1 rattaché à un autre entitlement', () => {
+    expect(
+      analyseEvent({ type: 'INITIAL_PURCHASE', entitlement_id: 'autre' }),
+    ).toEqual({ skipped: 'other entitlement' });
+  });
 });
 
 describe('analyseEvent - mapping des types', () => {
@@ -59,7 +84,11 @@ describe('analyseEvent - mapping des types', () => {
     ];
 
   it.each(cases)('%s => isPremium %s', (type, isPremium, expiresAt) => {
-    const analysis = analyseEvent({ type, expiration_at_ms: expiration });
+    const analysis = analyseEvent({
+      type,
+      entitlement_ids: ['premium'],
+      expiration_at_ms: expiration,
+    });
     expect(analysis).toEqual({
       isPremium,
       expiresAt,
@@ -68,13 +97,16 @@ describe('analyseEvent - mapping des types', () => {
   });
 
   it('ignore un type inconnu (dont TEST)', () => {
-    expect(analyseEvent({ type: 'TEST' })).toEqual({
-      skipped: 'unknown event type',
-    });
-    expect(analyseEvent({ type: 'WHATEVER' })).toEqual({
-      skipped: 'unknown event type',
-    });
-    expect(analyseEvent(undefined)).toEqual({ skipped: 'unknown event type' });
+    expect(
+      analyseEvent({ type: 'TEST', entitlement_ids: ['premium'] }),
+    ).toEqual({ skipped: 'unknown event type' });
+    expect(
+      analyseEvent({ type: 'WHATEVER', entitlement_ids: ['premium'] }),
+    ).toEqual({ skipped: 'unknown event type' });
+  });
+
+  it('ignore un event absent', () => {
+    expect(analyseEvent(undefined)).toEqual({ skipped: 'other entitlement' });
   });
 });
 
@@ -82,6 +114,7 @@ describe('analyseEvent - priorité a entitlements', () => {
   it('lit is_active et expires_date de l entitlement premium', () => {
     const event: RevenueCatEvent = {
       type: 'RENEWAL',
+      entitlement_ids: ['premium'],
       entitlements: {
         premium: { is_active: false, expires_date: '2026-02-01T00:00:00Z' },
       },
@@ -96,6 +129,7 @@ describe('analyseEvent - priorité a entitlements', () => {
   it('efface la date quand entitlement.expires_date est null', () => {
     const event: RevenueCatEvent = {
       type: 'REFUND',
+      entitlement_ids: ['premium'],
       entitlements: { premium: { is_active: false, expires_date: null } },
     };
     expect(analyseEvent(event)).toEqual({
@@ -108,6 +142,7 @@ describe('analyseEvent - priorité a entitlements', () => {
   it('remonte l horodatage de event en ISO', () => {
     const analysis = analyseEvent({
       type: 'RENEWAL',
+      entitlement_ids: ['premium'],
       event_timestamp_ms: 1767225600000,
     });
     expect(analysis).toMatchObject({ eventAt: '2026-01-01T00:00:00.000Z' });
@@ -116,6 +151,7 @@ describe('analyseEvent - priorité a entitlements', () => {
   it('ignore un horodatage inexploitable sans lever', () => {
     const analysis = analyseEvent({
       type: 'RENEWAL',
+      entitlement_ids: ['premium'],
       event_timestamp_ms: 'pas une date',
     });
     expect(analysis).toMatchObject({ eventAt: null });

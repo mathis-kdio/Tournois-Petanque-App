@@ -123,10 +123,16 @@ export function analyseEvent(
 ): EventAnalysis {
   const eventAt = toIso(event?.event_timestamp_ms) ?? null;
 
+  // Fail-closed : un payload qui ne cite pas l'entitlement premium ne l'accorde
+  // pas. Accorder le premium à un event sans identifiant (fail-open) suffisait à
+  // débloquer l'abonnement avec n'importe quel event bien authentifié.
+  //
+  // Le risque d'un event qui omettrait `entitlement_ids` en portant quand même
+  // un objet `entitlements` est limité : la priorité donnée à `entitlements`
+  // ci-dessous ne s'applique qu'après ce filtre, et les payloads v2 de
+  // RevenueCat renseignent toujours l'un ou l'autre.
   const ids = event ? eventEntitlementIds(event) : [];
-  const targetsPremium = ids.length === 0 || ids.includes(PREMIUM_ENTITLEMENT);
-
-  if (!targetsPremium) {
+  if (!ids.includes(PREMIUM_ENTITLEMENT)) {
     return { skipped: 'other entitlement' };
   }
 
