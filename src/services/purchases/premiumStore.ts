@@ -1,5 +1,5 @@
-import type { CustomerInfo } from 'react-native-purchases';
 import { useSyncExternalStore } from 'react';
+import type { CustomerInfo } from 'react-native-purchases';
 import { PREMIUM_ENTITLEMENT_ID, revenueCat } from './revenuecat';
 
 /** État premium : un seul snapshot pour tout le module. */
@@ -15,7 +15,6 @@ function emit() {
   listeners.forEach((l) => l());
 }
 
-/** Ne notifie que si un champ change réellement (évite les rendus inutiles). */
 function patch(next: Partial<PremiumState>) {
   if (
     next.isPremium === state.isPremium &&
@@ -42,7 +41,6 @@ function subscribe(cb: () => void): () => void {
   };
 }
 
-/** Snapshot stable : même référence tant que rien n'a changé. */
 function getState(): PremiumState {
   return state;
 }
@@ -51,18 +49,10 @@ export function getIsPremium(): boolean {
   return state.isPremium;
 }
 
-/** L'entitlement premium est-il actif dans ce `customerInfo` ? */
 function hasPremiumEntitlement(info: CustomerInfo): boolean {
   return !!info.entitlements.active[PREMIUM_ENTITLEMENT_ID];
 }
 
-/**
- * Applique un `customerInfo` déjà en main (listener SDK, paywall, restore) :
- * évite un aller-retour réseau pour relire ce que l'appelant vient de recevoir.
- *
- * Renvoie l'état appliqué, pour que l'appelant n'ait pas à refaire le test
- * d'entitlement que cette fonction vient de faire.
- */
 export function applyCustomerInfo(info: CustomerInfo): boolean {
   const isPremium = hasPremiumEntitlement(info);
   setPremium(isPremium);
@@ -91,14 +81,12 @@ async function doRefreshPremium(): Promise<void> {
       applyCustomerInfo(info);
     }
   } catch (e) {
-    // Erreur transitoire : conserver l'état plutôt que retirer le premium.
     console.warn('[premium] refresh error', e);
   } finally {
     setLoading(false);
   }
 }
 
-/** Les appels concurrents partagent la même requête en vol. */
 export function refreshPremium(): Promise<void> {
   if (!inFlightRefresh) {
     inFlightRefresh = doRefreshPremium().finally(() => {
@@ -108,11 +96,6 @@ export function refreshPremium(): Promise<void> {
   return inFlightRefresh;
 }
 
-/**
- * Restaure les achats puis applique le résultat. La sentinelle `undefined` de
- * `restorePurchases` (clé API absente) reste confinée ici : l'appelant reçoit
- * simplement l'état premium obtenu.
- */
 export async function restoreAndApply(): Promise<boolean> {
   const info = await revenueCat.restorePurchases();
   return info ? applyCustomerInfo(info) : false;
@@ -133,10 +116,6 @@ export function initPremiumListener(): void {
   refreshPremium();
 }
 
-/**
- * État premium réactif. Un seul `useSyncExternalStore` : `isPremium` et
- * `isLoading` sont publiés ensemble, donc un abonnement par composant.
- */
 export function usePremium(): PremiumState {
   return useSyncExternalStore(subscribe, getState, getState);
 }
