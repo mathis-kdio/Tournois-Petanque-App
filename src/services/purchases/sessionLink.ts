@@ -18,7 +18,15 @@ const listeners = new Set<(state: SessionLinkState) => void>();
 
 function publish(next: SessionLinkState): void {
   state = next;
-  listeners.forEach((listener) => listener(state));
+  // Un abonné qui jette ne doit ni interrompre les suivants ni faire échouer
+  // l'appelant (un `logIn` réussi serait publié comme un échec de rattachement).
+  for (const listener of [...listeners]) {
+    try {
+      listener(state);
+    } catch (e) {
+      console.warn('[sessionLink] listener error', e);
+    }
+  }
 }
 
 /** Le SDK est rattaché au compte connecté. */
