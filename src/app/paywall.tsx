@@ -16,11 +16,12 @@ const PaywallScreen = () => {
     return <Redirect href="/connexion" />;
   }
 
-  // Garde unique : les deux variantes de `screens/paywall` (`.native.tsx` et
-  // `.tsx`) la dupliquaient à l'identique.
   if (!revenueCat.isPurchasesConfigured()) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: color }}>
+      <SafeAreaView
+        edges={['left', 'right']}
+        style={{ flex: 1, backgroundColor: color }}
+      >
         <AchatIndisponible />
       </SafeAreaView>
     );

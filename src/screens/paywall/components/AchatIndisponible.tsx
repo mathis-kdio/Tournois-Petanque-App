@@ -13,8 +13,6 @@ const AchatIndisponible = () => {
       <Text className="text-typography-white text-lg text-center">
         {t('achat_indisponible')}
       </Text>
-      {/* Cet écran n'a ni header ni bouton dans la pile : sans CTA explicite il
-          ne restait que le retour système. */}
       <Button className="mt-6" onPress={goBack}>
         <ButtonText>{t('retour_accueil')}</ButtonText>
       </Button>

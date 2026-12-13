@@ -110,9 +110,6 @@ const BlockLogoutAlertDialog: React.FC<Props> = ({
                 <ButtonText>{t('logout_reessayer_sync')}</ButtonText>
               </Button>
             ) : (
-              // La synchro est réservée aux abonnés : sans cette issue, il ne
-              // restait que « se déconnecter quand même » (perte de données) ou
-              // annuler, sans explication.
               <Button
                 onPress={() => {
                   setLogoutBlockedOpen(false);

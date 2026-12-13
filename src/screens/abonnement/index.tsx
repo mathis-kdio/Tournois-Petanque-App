@@ -41,9 +41,8 @@ const Abonnement = () => {
           erreur: e instanceof Error ? e.message : String(e),
         }),
       );
-    } finally {
-      setRestoring(false);
     }
+    setRestoring(false);
   };
 
   return (
@@ -51,7 +50,6 @@ const Abonnement = () => {
       <TopBarBack title={t('abonnement_titre')} />
       <VStack className="flex-1 px-10 justify-between" space="xl">
         {isLoading ? (
-          // `'...'` en dur n'était ni traduit ni lu par un lecteur d'écran.
           <Spinner size="large" aria-label={t('chargement')} />
         ) : (
           <Text className="text-typography-white text-md text-center">
