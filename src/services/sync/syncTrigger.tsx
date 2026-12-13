@@ -111,6 +111,14 @@ export function useSyncTrigger() {
     /* */
   });
   const adoptionPromptRef = useRef<AdoptionPrompt | null>(null);
+  /**
+   * Plan de login déjà calculé, par compte : prepareLoginSync n'est pas
+   * idempotent (le premier passage consomme l'état « nouvel appareil »), donc
+   * il ne doit être exécuté qu'une fois par userId.
+   */
+  const loginPlanRef = useRef<{ userId: string; plan: LoginSyncPlan } | null>(
+    null,
+  );
 
   const [adoptionPrompt, setAdoptionPrompt] = useState<AdoptionPrompt | null>(
     null,
@@ -235,7 +243,20 @@ export function useSyncTrigger() {
         //
         // Volontairement hors du gate premium : sans elle, un appareil partagé
         // garde les données du compte d'avant pour un utilisateur non abonné.
-        plan = await prepareLoginSync(userId);
+        //
+        // Mémoïsé par compte : l'effet est rejoué à chaque transition de
+        // isPremium, or prepareLoginSync n'est pas idempotent — le premier
+        // passage consomme l'état « nouvel appareil » (purge + propriétaire
+        // enregistré), le second verrait isNewLogin === false et l'overlay
+        // « Récupération de vos données » ne s'afficherait jamais. Au
+        // démarrage, isPremium vaut false avant le chargement du statut.
+        if (loginPlanRef.current?.userId !== userId) {
+          loginPlanRef.current = {
+            userId,
+            plan: await prepareLoginSync(userId),
+          };
+        }
+        plan = loginPlanRef.current.plan;
       } catch (err) {
         console.warn('[sync] sync de login échouée:', err);
       }
@@ -304,6 +325,8 @@ export function useSyncTrigger() {
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
+      // Logout / changement de compte : le plan ne concerne plus l'appareil.
+      loginPlanRef.current = null;
     };
   }, [userId, isPremium, runCycle, runPush]);
 
