@@ -26,8 +26,8 @@ import { useAuth } from '@/components/supabase/SessionProvider';
 import { onSyncWrite } from '@/db/sync/writeBus';
 import { usePremium } from '@/services/purchases/premiumStore';
 import {
+  checkSyncGate,
   isAutoSyncActive,
-  isSyncAllowed,
 } from '@/services/sync/autoSyncSetting';
 import { AccountDeletedDialog } from '@/services/sync/components/AccountDeletedDialog';
 import { AdoptionDialog } from '@/services/sync/components/AdoptionDialog';
@@ -119,12 +119,19 @@ export function useSyncTrigger() {
   const [accountDeleted, setAccountDeleted] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
 
+  /**
+   * Cycle complet. `trigger: 'auto'` (défaut) exige en plus le réglage
+   * « synchro auto » ; `'manual'` (action explicite de l'utilisateur) n'exige
+   * que le premium.
+   */
   const runCycle = useCallback(
-    async (reason: string, automatic = true) => {
+    async (reason: string, trigger: 'auto' | 'manual' = 'auto') => {
       if (!userId) return;
-      // Premium requis ; un déclencheur automatique exige en plus le réglage
-      // « synchro auto » activé.
-      if (automatic ? !(await isAutoSyncActive()) : !isSyncAllowed()) return;
+      const allowed =
+        trigger === 'auto'
+          ? await isAutoSyncActive()
+          : checkSyncGate() === 'allowed';
+      if (!allowed) return;
       // Adoption en attente de choix → suspendre les cycles automatiques
       // (le choix de l'utilisateur déclenchera la synchro adaptée).
       if (adoptionPromptRef.current) return;
@@ -196,7 +203,7 @@ export function useSyncTrigger() {
 
     (async () => {
       // Hors premium : ni adoption ni cycle au login.
-      if (!isSyncAllowed()) {
+      if (checkSyncGate() !== 'allowed') {
         if (!cancelled) setIsRecovering(false);
         return;
       }
@@ -352,7 +359,7 @@ export function useSyncTrigger() {
   }, [userId, runCycle]);
 
   /** Pull-to-refresh manuel : cycle complet à la demande d'un écran de liste. */
-  const refresh = () => runCycle('manual_refresh', false);
+  const refresh = () => runCycle('manual_refresh', 'manual');
 
   return {
     triggerPush,

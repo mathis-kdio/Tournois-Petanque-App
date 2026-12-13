@@ -37,7 +37,7 @@ const BlockLogoutAlertDialog: React.FC<Props> = ({
 }) => {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const { gate } = useSyncGate();
+  const gate = useSyncGate();
   const router = useRouter();
 
   const deconnexionForcer = async () => {

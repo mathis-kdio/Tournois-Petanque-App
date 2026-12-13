@@ -238,22 +238,23 @@ function isPremiumRequiredError(err: unknown): boolean {
 }
 
 /**
+ * Statut premium côté serveur — même définition que la RLS (`public.is_premium`,
+ * 0005, grâce de 3 jours incluse), donc une seule règle à maintenir.
+ *
  * RLS ne renvoie pas d'erreur sur un SELECT refusé : la requête réussit avec
  * 0 ligne, indiscernable d'un compte vide. D'où ce check explicite avant de
  * faire avancer le curseur de pull.
  *
- * `undefined` = indéterminé : l'appelant garde le comportement d'avant.
+ * `undefined` = indéterminé (réseau, migration 0005 non appliquée) :
+ * l'appelant garde le comportement d'avant.
  */
 async function isServerPremiumActive(): Promise<boolean | undefined> {
   try {
-    const { data, error } = await supabaseClient
-      .from('profiles_premium')
-      .select('is_premium_active')
-      .maybeSingle();
-    if (error || !data) return undefined;
-    return (data as { is_premium_active?: boolean }).is_premium_active === true;
+    const { data, error } = await supabaseClient.rpc('is_premium');
+    // RPC absente (0005 non appliquée) ou réponse vide : indéterminé.
+    if (error || typeof data !== 'boolean') return undefined;
+    return data;
   } catch {
-    // Vue absente ou client sans maybeSingle : comportement d'avant la garde.
     return undefined;
   }
 }

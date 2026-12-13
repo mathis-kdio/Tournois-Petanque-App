@@ -20,20 +20,23 @@ export async function setAutoSyncEnabled(enabled: boolean): Promise<void> {
   await AsyncStorage.setItem(AUTO_SYNC_ENABLED_KEY, String(enabled));
 }
 
-/** Toute synchro, automatique ou manuelle, est réservée au premium. */
-export function isSyncAllowed(): boolean {
-  return getIsPremium();
-}
-
 export type SyncGateResult = 'allowed' | 'premium_required';
 
-/** Point d'entrée unique de la règle : les écrans ne décident que de la réaction. */
+/**
+ * Règle unique : toute synchro, automatique ou manuelle, est réservée au
+ * premium. Les écrans ne décident que de la réaction au refus.
+ */
+export function toSyncGate(isPremium: boolean): SyncGateResult {
+  return isPremium ? 'allowed' : 'premium_required';
+}
+
+/** `toSyncGate` sur l'état courant du store (hors rendu React). */
 export function checkSyncGate(): SyncGateResult {
-  return isSyncAllowed() ? 'allowed' : 'premium_required';
+  return toSyncGate(getIsPremium());
 }
 
 /** false pour un non-premium, quelle que soit la valeur stockée. */
 export async function isAutoSyncActive(): Promise<boolean> {
-  if (!isSyncAllowed()) return false;
+  if (checkSyncGate() === 'premium_required') return false;
   return getAutoSyncEnabled();
 }

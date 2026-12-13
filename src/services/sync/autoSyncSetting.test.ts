@@ -2,8 +2,8 @@
  * Tests du réglage « synchronisation automatique ».
  *
  * Couvre : valeur par défaut (true), persistance du choix, et la règle
- * métier — la synchro auto n'est active que pour un utilisateur premium
- * (getIsPremium) ayant laissé le réglage activé.
+ * métier — toute synchro est réservée au premium (getIsPremium), et les
+ * déclencheurs automatiques exigent en plus le réglage activé.
  */
 
 import { AUTO_SYNC_ENABLED_KEY } from '@/utils/async-storage/key';
@@ -11,8 +11,8 @@ import {
   checkSyncGate,
   getAutoSyncEnabled,
   isAutoSyncActive,
-  isSyncAllowed,
   setAutoSyncEnabled,
+  toSyncGate,
 } from './autoSyncSetting';
 
 const asyncStorageStore = new Map<string, string>();
@@ -76,7 +76,12 @@ describe('autoSyncSetting', () => {
     await expect(isAutoSyncActive()).resolves.toBe(false);
   });
 
-  it('checkSyncGate : allowed si premium, premium_required sinon', () => {
+  it('toSyncGate : seule définition de la règle', () => {
+    expect(toSyncGate(true)).toBe('allowed');
+    expect(toSyncGate(false)).toBe('premium_required');
+  });
+
+  it('checkSyncGate reflète uniquement le statut premium', () => {
     mockGetIsPremium.mockReturnValue(true);
     expect(checkSyncGate()).toBe('allowed');
 
@@ -84,19 +89,14 @@ describe('autoSyncSetting', () => {
     expect(checkSyncGate()).toBe('premium_required');
   });
 
-  it('isSyncAllowed reflète uniquement le statut premium', async () => {
-    mockGetIsPremium.mockReturnValue(true);
-    expect(isSyncAllowed()).toBe(true);
-
-    mockGetIsPremium.mockReturnValue(false);
-    expect(isSyncAllowed()).toBe(false);
-
-    // Le réglage auto ne change rien : le refresh manuel reste bloqué
-    // hors premium, et autorisé pour un premium même avec auto désactivé.
+  it('le réglage auto ne change pas le droit de synchroniser', async () => {
+    // Réglage désactivé : le refresh manuel reste ouvert à un premium…
     await setAutoSyncEnabled(false);
     mockGetIsPremium.mockReturnValue(true);
-    expect(isSyncAllowed()).toBe(true);
+    expect(checkSyncGate()).toBe('allowed');
+
+    // …et reste fermé à un non-premium.
     mockGetIsPremium.mockReturnValue(false);
-    expect(isSyncAllowed()).toBe(false);
+    expect(checkSyncGate()).toBe('premium_required');
   });
 });

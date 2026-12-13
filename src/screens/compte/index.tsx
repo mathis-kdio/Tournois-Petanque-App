@@ -7,7 +7,7 @@ import { LoaderIcon, LockIcon, TrashIcon } from '@/components/ui/icon';
 import { ScrollView } from '@/components/ui/scroll-view';
 import { VStack } from '@/components/ui/vstack';
 import { checkLogout, logoutAndPurge } from '@/services/sync/syncAccount';
-import { useSyncGate } from '@/services/sync/useSyncGate';
+import { useSyncAccessGuard, useSyncGate } from '@/services/sync/useSyncGate';
 import Item from '@components/Item';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
@@ -21,7 +21,8 @@ import { useForceSync } from './hooks/useForceSync';
 const Compte = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const { gate } = useSyncGate();
+  const gate = useSyncGate();
+  const guard = useSyncAccessGuard();
   const router = useRouter();
 
   const [logoutBlockedOpen, setLogoutBlockedOpen] = useState(false);
@@ -67,10 +68,8 @@ const Compte = () => {
   const forceSync = useForceSync();
 
   const forcerSynchronisation = async () => {
-    if (gate === 'premium_required') {
-      router.push('/paywall');
-      return;
-    }
+    // Hors premium : redirige vers le paywall et n'exécute rien.
+    if (!guard()) return;
     if (!user || actionLoading) return;
     setActionLoading(true);
     await forceSync();

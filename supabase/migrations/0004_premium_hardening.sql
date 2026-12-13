@@ -86,20 +86,9 @@ REVOKE ALL ON FUNCTION public.apply_revenuecat_event(uuid, boolean, boolean, tim
 GRANT EXECUTE ON FUNCTION public.apply_revenuecat_event(uuid, boolean, boolean, timestamptz, timestamptz)
   TO service_role;
 
--- 4. Lecture sûre : is_premium seul peut rester true entre l'expiration réelle
---    et l'event EXPIRATION.
-CREATE OR REPLACE VIEW public.profiles_premium
-WITH (security_invoker = true) AS
-SELECT
-  p.id,
-  (
-    p.is_premium
-    AND (p.premium_expires_at IS NULL OR p.premium_expires_at > pg_catalog.now())
-  ) AS is_premium_active,
-  p.premium_expires_at
-FROM public.profiles p;
-
-GRANT SELECT ON public.profiles_premium TO authenticated;
-
--- 5. profiles_owner_select (0001) couvre déjà le propriétaire.
+-- 4. Le statut premium serveur n'a qu'une définition : public.is_premium()
+--    (0005, grâce de 3 jours incluse). Pas de vue intermédiaire à maintenir.
+--
+--    profiles_owner_select (0001) couvre déjà le propriétaire ; le DROP
+--    supprime la policy qu'une version antérieure de 0003 créait.
 DROP POLICY IF EXISTS "profiles_select_own" ON public.profiles;

@@ -46,8 +46,6 @@ function setupInsertValuesMock() {
 }
 
 const mockSelectIn = jest.fn();
-/** Réponse de la vue profiles_premium (garde anti-saut de curseur au pull). */
-const mockIsPremiumActive = jest.fn();
 
 jest.mock('@/utils/supabase', () => ({
   supabaseClient: {
@@ -55,13 +53,9 @@ jest.mock('@/utils/supabase', () => ({
       upsert: mockUpsert,
       select: (...args: any[]) => {
         // select('id, server_updated_at, updated_at') suivi de .in(...) =
-        // relecture post-upsert ; select('*') suivi de .gt(...) = pull paginé ;
-        // select('is_premium_active') suivi de .maybeSingle() = garde premium.
+        // relecture post-upsert ; select('*') suivi de .gt(...) = pull paginé.
         if (args[0] === 'id, server_updated_at, updated_at') {
           return { in: (...inArgs: any[]) => mockSelectIn(...inArgs) };
-        }
-        if (args[0] === 'is_premium_active') {
-          return { maybeSingle: () => mockIsPremiumActive() };
         }
         return mockSelectRemote(...args);
       },
@@ -194,7 +188,9 @@ describe('syncEngine', () => {
     setupUpsertSuccess();
     setupSelectRemoteAlwaysEmpty();
     mockRun.mockResolvedValue(undefined);
-    mockIsPremiumActive.mockResolvedValue({ data: null, error: null });
+    // rpc('is_premium') : réponse vide par défaut = statut indéterminé
+    // (le curseur de pull avance comme avant la garde).
+    mockRpc.mockResolvedValue({ data: null, error: null });
   });
 
   describe('push', () => {
@@ -905,10 +901,8 @@ describe('syncEngine', () => {
         return [];
       });
       setupSelectRemoteAlwaysEmpty();
-      mockIsPremiumActive.mockResolvedValue({
-        data: { is_premium_active: false },
-        error: null,
-      });
+      // public.is_premium() renvoie false : le curseur ne doit pas avancer.
+      mockRpc.mockResolvedValue({ data: false, error: null });
 
       const result = await pull({ userId: USER_ID });
 

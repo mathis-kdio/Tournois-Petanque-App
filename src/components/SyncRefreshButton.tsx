@@ -1,23 +1,20 @@
 import { Pressable } from '@/components/ui/pressable';
 import { useManualRefresh } from '@/hooks/useManualRefresh';
-import { useSyncGate } from '@/services/sync/useSyncGate';
+import { useSyncAccessGuard } from '@/services/sync/useSyncGate';
 import FontAwesome from '@react-native-vector-icons/fontawesome';
-import { useRouter } from 'expo-router';
 
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Platform } from 'react-native';
 
 const SyncRefreshButton = () => {
   const { t } = useTranslation();
-  const router = useRouter();
-  const { gate } = useSyncGate();
+  const guard = useSyncAccessGuard();
   const { refreshing, onRefresh } = useManualRefresh();
 
   const handlePress = () => {
-    if (gate === 'premium_required') {
-      router.push('/paywall');
-      return;
-    }
+    // Hors premium : ouvre le paywall. Le toast de `useManualRefresh` couvre le
+    // pull-to-refresh natif, où la navigation ne serait pas naturelle.
+    if (!guard()) return;
     onRefresh();
   };
 

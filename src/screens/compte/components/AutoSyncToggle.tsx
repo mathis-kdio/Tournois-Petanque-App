@@ -2,20 +2,20 @@ import { HStack } from '@/components/ui/hstack';
 import { Pressable } from '@/components/ui/pressable';
 import { StyledSwitch } from '@/components/ui/switch/styled-switch';
 import { Text } from '@/components/ui/text';
+import { useSyncAccessGuard, useSyncGate } from '@/services/sync/useSyncGate';
 import FontAwesome from '@react-native-vector-icons/fontawesome';
-import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { useAutoSyncEnabled } from '../hooks/useAutoSyncEnabled';
 
 const AutoSyncToggle = () => {
   const { t } = useTranslation();
-  const router = useRouter();
-  const { gate, enabled, toggle } = useAutoSyncEnabled();
+  const gate = useSyncGate();
+  const guard = useSyncAccessGuard();
+  const { enabled, toggle } = useAutoSyncEnabled();
 
+  // Ligne verrouillée : le press ouvre le paywall (le switch reste désactivé).
   const onPress = () => {
-    if (gate === 'premium_required') {
-      router.push('/paywall');
-    }
+    guard();
   };
 
   return (

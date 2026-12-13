@@ -2,12 +2,10 @@ import {
   getAutoSyncEnabled,
   setAutoSyncEnabled,
 } from '@/services/sync/autoSyncSetting';
-import { useSyncGate } from '@/services/sync/useSyncGate';
 import { useEffect, useState } from 'react';
 
-/** Réglage local + gardien premium : verrouillé si la synchro est refusée. */
+/** Réglage local de la synchro auto. Le verrou premium est porté par `useSyncGate`. */
 export function useAutoSyncEnabled() {
-  const { gate } = useSyncGate();
   const [enabled, setEnabled] = useState(true);
 
   useEffect(() => {
@@ -31,5 +29,5 @@ export function useAutoSyncEnabled() {
     }
   };
 
-  return { gate, enabled, toggle };
+  return { enabled, toggle };
 }
