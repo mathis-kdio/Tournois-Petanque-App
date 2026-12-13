@@ -89,6 +89,11 @@ export function applyLoginCustomerInfo(info: CustomerInfo): boolean {
   return isPremium;
 }
 
+/** Referme le chargement quand aucun statut n'a pu être obtenu (échec du lien). */
+export function settlePremiumLoading(): void {
+  setLoading(false);
+}
+
 async function doRefreshPremium(epochAtStart: number): Promise<void> {
   if (!revenueCat.isPurchasesConfigured()) {
     setPremium(false);

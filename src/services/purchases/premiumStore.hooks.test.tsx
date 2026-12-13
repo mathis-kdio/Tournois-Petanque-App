@@ -4,6 +4,7 @@ import {
   applyCustomerInfo,
   applyLoginCustomerInfo,
   resetPremium,
+  settlePremiumLoading,
   usePremiumState,
 } from './premiumStore';
 
@@ -55,5 +56,19 @@ describe('usePremiumState', () => {
       applyLoginCustomerInfo(activeInfo);
     });
     expect(result.current).toEqual({ isPremium: true, isLoading: false });
+  });
+
+  it('referme le chargement quand le rattachement échoue', async () => {
+    const { result } = await renderHook(() => usePremiumState());
+
+    await act(async () => {
+      resetPremium();
+    });
+    expect(result.current.isLoading).toBe(true);
+
+    await act(async () => {
+      settlePremiumLoading();
+    });
+    expect(result.current).toEqual({ isPremium: false, isLoading: false });
   });
 });

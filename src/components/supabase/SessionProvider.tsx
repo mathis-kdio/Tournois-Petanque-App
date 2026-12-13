@@ -2,6 +2,7 @@ import {
   applyLoginCustomerInfo,
   refreshPremium,
   resetPremium,
+  settlePremiumLoading,
 } from '@/services/purchases/premiumStore';
 import { revenueCat } from '@/services/purchases/revenuecat';
 import {
@@ -67,8 +68,10 @@ export const AuthProvider = ({ children }: any) => {
         linkedUserId.current = undefined;
       }
       // Échec du rattachement : refuser la redemption plutôt que risquer un
-      // achat anonyme.
+      // achat anonyme, et refermer le chargement (sinon `guard()` laisse tout
+      // passer indéfiniment).
       markSessionNotLinked();
+      settlePremiumLoading();
       console.warn('[RevenueCat] link error', e);
     });
   };
