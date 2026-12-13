@@ -51,9 +51,24 @@ function json(body: unknown, status = 200): Response {
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Taille maximale acceptée pour un payload RevenueCat (garde-fou). */
+const MAX_BODY_BYTES = 64_000;
+
 serve(async (req) => {
   if (req.method !== 'POST') {
     return json({ error: 'method not allowed' }, 405);
+  }
+
+  // Authentification AVANT de parser le corps : la fonction est publiquement
+  // joignable (`verify_jwt = false`), inutile de lui faire allouer un payload
+  // anonyme.
+  const secret = Deno.env.get('REVENUECAT_WEBHOOK_SECRET');
+  const contentLength = Number(req.headers.get('content-length') ?? '0');
+  if (contentLength > MAX_BODY_BYTES) {
+    return json({ error: 'payload too large' }, 413);
+  }
+  if (secret && (req.headers.get('authorization') ?? '') !== `Bearer ${secret}`) {
+    return json({ error: 'unauthorized' }, 401);
   }
 
   let body: any;
@@ -70,23 +85,18 @@ serve(async (req) => {
 
   // L'event TEST du dashboard reste accepté sans secret (aucune écriture) pour
   // pouvoir valider la connectivité.
-  const secret = Deno.env.get('REVENUECAT_WEBHOOK_SECRET');
-  if (secret) {
-    const auth = req.headers.get('authorization') ?? '';
-    if (auth !== `Bearer ${secret}`) {
-      return json({ error: 'unauthorized' }, 401);
+  if (!secret) {
+    if (type === 'TEST') {
+      console.warn(
+        '[revenuecat-webhook] REVENUECAT_WEBHOOK_SECRET absent ou vide : event de test accepté',
+      );
+      return json({
+        received: true,
+        type,
+        skipped: 'test event',
+        secretConfigured: false,
+      });
     }
-  } else if (type === 'TEST') {
-    console.warn(
-      '[revenuecat-webhook] REVENUECAT_WEBHOOK_SECRET absent ou vide : event de test accepté',
-    );
-    return json({
-      received: true,
-      type,
-      skipped: 'test event',
-      secretConfigured: false,
-    });
-  } else {
     console.error('[revenuecat-webhook] REVENUECAT_WEBHOOK_SECRET manquant');
     return json({ error: 'webhook secret not configured' }, 500);
   }
