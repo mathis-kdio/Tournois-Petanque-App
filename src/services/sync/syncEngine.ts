@@ -199,19 +199,6 @@ export async function push(
   }
 }
 
-/**
- * Implémentation du push (sans verrou — appelée par push() et syncCycle()
- * qui détiennent déjà le mutex).
- *
- * Pour chaque table dans PUSH_ORDER :
- *  1. select where synced = false (tombstones incluses) ;
- *  2. mapping SQLite → Postgres (ajout user_id) ;
- *  3. upsert par batch (chunks de ~200, onConflict user_id,id) ;
- *  4. succès → update synced = true localement, uniquement si updatedAt
- *     est inchangé depuis la lecture (sinon l'écriture UI concurrente
- *     restera synced = false et sera repoussée) ;
- *  5. échec → retry avec backoff exponentiel (max maxRetries tentatives).
- */
 /** Code SQLSTATE d'une erreur PostgREST (`undefined` si ce n'en est pas une). */
 function pgErrorCode(err: unknown): string | undefined {
   return typeof err === 'object' && err !== null
@@ -260,6 +247,19 @@ async function isServerPremiumActive(): Promise<boolean | undefined> {
   }
 }
 
+/**
+ * Implémentation du push (sans verrou — appelée par push() et syncCycle()
+ * qui détiennent déjà le mutex).
+ *
+ * Pour chaque table dans PUSH_ORDER :
+ *  1. select where synced = false (tombstones incluses) ;
+ *  2. mapping SQLite → Postgres (ajout user_id) ;
+ *  3. upsert par batch (chunks de ~200, onConflict user_id,id) ;
+ *  4. succès → update synced = true localement, uniquement si updatedAt
+ *     est inchangé depuis la lecture (sinon l'écriture UI concurrente
+ *     restera synced = false et sera repoussée) ;
+ *  5. échec → retry avec backoff exponentiel (max maxRetries tentatives).
+ */
 async function runPush(
   options: SyncEngineOptions,
 ): Promise<{ pushed: number; errors: string[]; accountDeleted: boolean }> {
