@@ -6,10 +6,12 @@ import { revenueCat } from './revenuecat';
 import type { RedemptionResult } from './revenuecat.common';
 import { subscribeSessionLink, type SessionLinkState } from './sessionLink';
 
-// Garde anti-double exécution (StrictMode, remontage).
+// Garde anti-double exécution (StrictMode, remontage), indexée sur l'URL
+// tentée : une même URL de redemption n'est pas rejouée par un remontage, mais
+// une URL qui n'est pas un lien de redemption ne bloque plus la suivante.
 // Posée de façon synchrone avant le premier await : deux appels concurrents ne
 // peuvent pas passer tous les deux.
-let redemptionAttempted = false;
+let attemptedUrl: string | null = null;
 
 /** Délai d'un nouvel essai après un échec transitoire de la redemption. */
 const RETRY_DELAY_MS = 5_000;
@@ -35,10 +37,10 @@ export function useWebPurchaseRedemption() {
 
     const attempt = async (link: SessionLinkState) => {
       lastLink = link;
-      if (link.status !== 'linked' || redemptionAttempted) {
+      if (link.status !== 'linked' || attemptedUrl === href) {
         return;
       }
-      redemptionAttempted = true;
+      attemptedUrl = href;
 
       // Époque capturée avant l'appel : si le compte change pendant la
       // redemption, le `customerInfo` reçu ne doit pas écraser le statut du
@@ -52,7 +54,7 @@ export function useWebPurchaseRedemption() {
         redemption = await revenueCat.redeemWebPurchaseFromUrl(href);
       } catch (e) {
         // Erreur transitoire : nouvelle tentative autorisée.
-        redemptionAttempted = false;
+        attemptedUrl = null;
         console.warn('[RevenueCat] redemption web error', e);
         return;
       }
@@ -73,7 +75,7 @@ export function useWebPurchaseRedemption() {
         // Échec transitoire : l'URL reste intacte et la garde est rouverte,
         // sinon plus aucun essai n'est possible dans la session (le lien de
         // session n'est pas republié pour ce compte).
-        redemptionAttempted = false;
+        attemptedUrl = null;
         console.warn('[RevenueCat] redemption web transitoirement échouée');
         if (!retried) {
           retried = true;
