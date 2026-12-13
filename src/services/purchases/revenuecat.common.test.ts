@@ -113,17 +113,16 @@ describe('createRevenueCat', () => {
     expect(calls.filter((c) => c === 'configure')).toHaveLength(1);
   });
 
-  it("addCustomerInfoListener n'échoue pas l'appelant en cas d'erreur d'init", async () => {
+  it("addCustomerInfoListener remonte l'échec d'init à l'appelant", async () => {
     const rc = create({
       loadSdk: async () => {
         throw new Error('network');
       },
     });
-    expect(() => rc.addCustomerInfoListener(() => {})).not.toThrow();
-    // Le rejet est absorbé par le .catch interne : aucune rejection non gérée.
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    // Le rejet est rendu à l'appelant, qui décide de retenter (revue #4).
+    await expect(rc.addCustomerInfoListener(() => {})).rejects.toThrow(
+      'network',
+    );
   });
 
   it('abonne le listener une fois le SDK configuré', async () => {

@@ -6,7 +6,7 @@ jest.mock('./revenuecat', () => ({
     isPurchasesConfigured: () => true,
     getCustomerInfo: jest.fn(),
     restorePurchases: jest.fn(),
-    addCustomerInfoListener: jest.fn(),
+    addCustomerInfoListener: jest.fn(async () => {}),
   },
 }));
 
@@ -93,6 +93,19 @@ describe('premiumStore', () => {
     store.initPremiumListener();
     store.initPremiumListener();
     expect(rc.addCustomerInfoListener).toHaveBeenCalledTimes(1);
+  });
+
+  it("réessaie d'abonner le listener après un échec d'initialisation", async () => {
+    const { store, rc } = load();
+    rc.addCustomerInfoListener.mockRejectedValueOnce(new Error('load failed'));
+
+    store.initPremiumListener();
+    // Laisse le `.catch` relâcher le drapeau.
+    await Promise.resolve();
+    await Promise.resolve();
+
+    store.initPremiumListener();
+    expect(rc.addCustomerInfoListener).toHaveBeenCalledTimes(2);
   });
 
   it('le listener met à jour le statut premium', async () => {

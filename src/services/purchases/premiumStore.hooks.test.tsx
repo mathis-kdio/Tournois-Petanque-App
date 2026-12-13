@@ -13,7 +13,7 @@ jest.mock('./revenuecat', () => ({
     isPurchasesConfigured: () => true,
     getCustomerInfo: jest.fn(),
     restorePurchases: jest.fn(),
-    addCustomerInfoListener: jest.fn(),
+    addCustomerInfoListener: jest.fn(async () => {}),
   },
 }));
 

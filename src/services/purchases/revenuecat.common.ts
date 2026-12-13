@@ -146,16 +146,18 @@ export function createRevenueCat(deps: RevenueCatDeps) {
   /**
    * Abonnement au listener du SDK. Volontairement sans désabonnement : l'appel
    * unique (`premiumStore.initPremiumListener`) vit aussi longtemps que l'app.
+   * La promesse remonte l'échec d'initialisation pour que l'appelant puisse
+   * retenter (revue #4).
    */
-  function addCustomerInfoListener(cb: (info: CustomerInfo) => void): void {
+  function addCustomerInfoListener(
+    cb: (info: CustomerInfo) => void,
+  ): Promise<void> {
     if (!apiKey) {
-      return;
+      return Promise.resolve();
     }
-    ensureConfigured()
-      .then(({ default: Purchases }) =>
-        Purchases.addCustomerInfoUpdateListener(cb),
-      )
-      .catch((e) => console.warn('[RevenueCat] listener error', e));
+    return ensureConfigured().then(({ default: Purchases }) => {
+      Purchases.addCustomerInfoUpdateListener(cb);
+    });
   }
 
   async function redeemWebPurchaseFromUrl(

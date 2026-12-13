@@ -146,7 +146,14 @@ export function initPremiumListener(): void {
     return;
   }
   listenerInitialized = true;
-  revenueCat.addCustomerInfoListener(applyCustomerInfo);
+  void revenueCat
+    .addCustomerInfoListener(applyCustomerInfo)
+    .catch((e: unknown) => {
+      // Échec d'import / de configuration : relâcher le drapeau pour permettre
+      // une nouvelle tentative au prochain appel (revue #4).
+      listenerInitialized = false;
+      console.warn('[RevenueCat] listener error', e);
+    });
   refreshPremium();
 }
 
