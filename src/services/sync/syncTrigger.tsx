@@ -128,48 +128,62 @@ export function useSyncTrigger() {
   const runCycle = useCallback(
     async (reason: string, trigger: 'auto' | 'manual' = 'auto') => {
       if (!userId) return;
-      const allowed =
-        trigger === 'auto' ? await isAutoSyncActive() : getIsPremium();
-      if (!allowed) return;
-      // Adoption en attente de choix → suspendre les cycles automatiques
-      // (le choix de l'utilisateur déclenchera la synchro adaptée).
-      if (adoptionPromptRef.current) return;
+      // Trois appelants sur quatre n'attendent pas cette promesse (AppState,
+      // NetInfo, bouton de rafraîchissement) : sans ce try/catch, un rejet de
+      // `syncCycle` finissait en « Unhandled promise rejection ».
+      let syncing = false;
+      try {
+        const allowed =
+          trigger === 'auto' ? await isAutoSyncActive() : getIsPremium();
+        if (!allowed) return;
+        // Adoption en attente de choix → suspendre les cycles automatiques
+        // (le choix de l'utilisateur déclenchera la synchro adaptée).
+        if (adoptionPromptRef.current) return;
 
-      console.log(`[sync] cycle triggered: ${reason}`);
-      setIsSyncing(true);
-      setRecoveredCount(0);
-      await syncCycle({
-        userId,
-        onProgress: (n) => setRecoveredCount(n),
-      })
-        .then(async (result) => {
-          if (result.accountDeleted) {
-            // Le compte a été supprimé depuis un autre appareil : les données
-            // locales ne pourront jamais être synchronisées. Purge forcée et
-            // dialogue explicatif (une seule fois).
-            setAccountDeleted(true);
-            try {
-              await forceLogoutAndPurge(userId);
-            } catch (err) {
-              console.warn(
-                '[sync] purge après suppression distante du compte:',
-                err,
-              );
-            }
-            return;
-          }
+        console.log(`[sync] cycle triggered: ${reason}`);
+        setIsSyncing(true);
+        syncing = true;
+        setRecoveredCount(0);
+        const result = await syncCycle({
+          userId,
+          onProgress: (n) => setRecoveredCount(n),
+        });
 
-          if (result.errors.length > 0) {
-            // Cycle partiel : on ne marque pas le sync comme à jour, pour que le
-            // prochain AppState → active (ou retour réseau) relance un cycle
-            // complet au lieu d'attendre le seuil de 5 min.
-            console.warn(`[sync] errors:`, result.errors);
-          } else {
-            lastSyncRef.current = Date.now();
-            await updateClockOffset(userId);
+        if (result.accountDeleted) {
+          // Le compte a été supprimé depuis un autre appareil : les données
+          // locales ne pourront jamais être synchronisées. Purge forcée et
+          // dialogue explicatif (une seule fois).
+          setAccountDeleted(true);
+          try {
+            await forceLogoutAndPurge(userId);
+          } catch (err) {
+            console.warn(
+              '[sync] purge après suppression distante du compte:',
+              err,
+            );
           }
-        })
-        .finally(() => setIsSyncing(false));
+          return;
+        }
+
+        if (result.errors.length > 0) {
+          // Cycle partiel : on ne marque pas le sync comme à jour, pour que le
+          // prochain AppState → active (ou retour réseau) relance un cycle
+          // complet au lieu d'attendre le seuil de 5 min.
+          console.warn(`[sync] errors:`, result.errors);
+        } else {
+          lastSyncRef.current = Date.now();
+          await updateClockOffset(userId);
+        }
+      } catch (err) {
+        // Cycle interrompu : ne pas dater la synchro, le prochain déclencheur
+        // (AppState, retour réseau, bouton) doit réessayer tout de suite.
+        lastSyncRef.current = 0;
+        console.warn(`[sync] cycle en échec (${reason}):`, err);
+      } finally {
+        if (syncing) {
+          setIsSyncing(false);
+        }
+      }
     },
     [userId],
   );
