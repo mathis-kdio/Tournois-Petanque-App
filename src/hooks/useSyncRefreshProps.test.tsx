@@ -20,9 +20,13 @@ jest.mock('@/services/sync/syncTrigger', () => ({
 }));
 
 let mockIsPremium = true;
+let mockIsLoading = false;
 
 jest.mock('@/services/purchases/premiumStore', () => ({
-  getIsPremium: () => mockIsPremium,
+  usePremiumState: () => ({
+    isPremium: mockIsPremium,
+    isLoading: mockIsLoading,
+  }),
 }));
 
 jest.mock('@react-native-community/netinfo', () => ({
@@ -41,6 +45,7 @@ describe('useSyncRefreshProps', () => {
     jest.clearAllMocks();
     mockRefresh.mockResolvedValue(undefined);
     mockIsPremium = true;
+    mockIsLoading = false;
     Platform.OS = 'android';
   });
 
