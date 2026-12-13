@@ -10,9 +10,15 @@ export function useAutoSyncEnabled() {
 
   useEffect(() => {
     let cancelled = false;
-    getAutoSyncEnabled().then((value) => {
-      if (!cancelled) setStored(value);
-    });
+    getAutoSyncEnabled()
+      .then((value) => {
+        if (!cancelled) setStored(value);
+      })
+      .catch(() => {
+        // Lecture impossible : retomber sur le défaut (activé) plutôt que
+        // laisser le réglage bloqué sur « chargement » pour toute la session.
+        if (!cancelled) setStored(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -28,7 +34,8 @@ export function useAutoSyncEnabled() {
   };
 
   return {
-    enabled: stored ?? true,
+    /** `undefined` tant que le réglage n'a pas été lu. */
+    enabled: stored,
     isLoading: stored === undefined,
     toggle,
   };

@@ -40,7 +40,7 @@ const AutoSyncToggle = () => {
           )}
         </HStack>
         <StyledSwitch
-          value={!locked && enabled}
+          value={!locked && enabled === true}
           onValueChange={toggle}
           disabled={locked || isLoading}
           thumbColor={'#ffffff'}
