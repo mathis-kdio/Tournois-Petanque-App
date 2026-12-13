@@ -10,10 +10,14 @@ ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS premium_event_at timestamptz;
 
 REVOKE UPDATE, INSERT ON public.profiles FROM authenticated;
-GRANT UPDATE (username, full_name, avatar_url, website)
-  ON public.profiles TO authenticated;
-GRANT INSERT (id, username, full_name, avatar_url, website)
-  ON public.profiles TO authenticated;
+-- Aucun re-GRANT de colonne tant qu'aucun client n'écrit dans profiles :
+-- `grep "from('profiles')" src/` ne renvoie aucun résultat, le bundle ne fait
+-- que lire sa ligne. Les GRANT UPDATE (username, full_name, avatar_url,
+-- website) / INSERT (id, …) d'une version antérieure élargissaient donc la
+-- surface pour rien, et une colonne renommée aurait fait échouer toute la
+-- migration. Si un jour un client doit écrire son profil, passer par une RPC
+-- SECURITY DEFINER (comme delete_own_account) plutôt que de rouvrir des
+-- colonnes à authenticated.
 
 REVOKE UPDATE, INSERT ON public.profiles FROM anon;
 
