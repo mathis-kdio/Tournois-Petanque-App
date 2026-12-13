@@ -1,9 +1,9 @@
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
-import { refreshPremium } from './premiumStore';
+import { applyCustomerInfo, refreshPremium } from './premiumStore';
 import { urlWithoutRedemptionToken } from './redemptionUrl';
 import { revenueCat } from './revenuecat';
-import type { RedemptionOutcome } from './revenuecat.common';
+import type { RedemptionResult } from './revenuecat.common';
 import { subscribeSessionLink, type SessionLinkState } from './sessionLink';
 
 // Garde anti-double exécution (StrictMode, remontage).
@@ -40,9 +40,9 @@ export function useWebPurchaseRedemption() {
       }
       redemptionAttempted = true;
 
-      let outcome: RedemptionOutcome;
+      let redemption: RedemptionResult;
       try {
-        outcome = await revenueCat.redeemWebPurchaseFromUrl(href);
+        redemption = await revenueCat.redeemWebPurchaseFromUrl(href);
       } catch (e) {
         // Erreur transitoire : nouvelle tentative autorisée.
         redemptionAttempted = false;
@@ -50,11 +50,17 @@ export function useWebPurchaseRedemption() {
         return;
       }
 
+      const { outcome, customerInfo } = redemption;
+
       if (outcome === 'ignored') {
         return; // pas un lien de redemption : URL intacte, rien à signaler
       }
       if (outcome === 'redeemed') {
-        void refreshPremium();
+        // Le SDK vient de fournir l'état : l'appliquer directement évite une
+        // fenêtre « non-premium » le temps de la relecture réseau.
+        if (!customerInfo || !applyCustomerInfo(customerInfo)) {
+          void refreshPremium();
+        }
       } else if (outcome === 'retryable') {
         // Échec transitoire : l'URL reste intacte et la garde est rouverte,
         // sinon plus aucun essai n'est possible dans la session (le lien de

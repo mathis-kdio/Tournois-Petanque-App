@@ -36,6 +36,15 @@ export type RedemptionOutcome =
   | 'failed';
 
 /**
+ * Résultat d'une redemption : l'issue, plus le `customerInfo` fourni par le SDK
+ * quand l'achat vient d'être rattaché (à appliquer sans relecture réseau).
+ */
+export type RedemptionResult = {
+  outcome: RedemptionOutcome;
+  customerInfo?: CustomerInfo;
+};
+
+/**
  * `Record` exhaustif sur l'enum du SDK : un nouveau membre casse la compilation
  * ici plutôt que de tomber silencieusement dans une branche par défaut.
  */
@@ -162,19 +171,25 @@ export function createRevenueCat(deps: RevenueCatDeps) {
 
   async function redeemWebPurchaseFromUrl(
     url: string,
-  ): Promise<RedemptionOutcome> {
+  ): Promise<RedemptionResult> {
     if (!deps.supportsWebRedemption) {
-      return 'ignored';
+      return { outcome: 'ignored' };
     }
-    const result = await withPurchases(async (Purchases) => {
-      const redemption = await Purchases.parseAsWebPurchaseRedemption(url);
-      return redemption ? Purchases.redeemWebPurchase(redemption) : null;
+    const redemption = await withPurchases(async (Purchases) => {
+      const parsed = await Purchases.parseAsWebPurchaseRedemption(url);
+      return parsed ? Purchases.redeemWebPurchase(parsed) : null;
     });
     // `undefined` = clé API absente ; `null` = pas un lien de redemption.
-    if (!result) {
-      return 'ignored';
+    if (!redemption) {
+      return { outcome: 'ignored' };
     }
-    return REDEMPTION_OUTCOME[result.result] ?? 'failed';
+    // Le SDK renvoie le `customerInfo` à jour sur SUCCESS : l'appeler applique
+    // l'état sans relecture réseau (même principe que le paywall natif).
+    return {
+      outcome: REDEMPTION_OUTCOME[redemption.result] ?? 'failed',
+      customerInfo:
+        redemption.result === 'SUCCESS' ? redemption.customerInfo : undefined,
+    };
   }
 
   return {

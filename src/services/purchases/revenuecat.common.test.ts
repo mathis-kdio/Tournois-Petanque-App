@@ -76,9 +76,9 @@ describe('createRevenueCat', () => {
     await expect(rc.getCustomerInfo()).resolves.toBeUndefined();
     await expect(rc.restorePurchases()).resolves.toBeUndefined();
     await expect(rc.loginRevenueCat('u1')).resolves.toBeUndefined();
-    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toBe(
-      'ignored',
-    );
+    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toEqual({
+      outcome: 'ignored',
+    });
     expect(loadSdk).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
   });
@@ -155,9 +155,9 @@ describe('createRevenueCat', () => {
       loadSdk: async () => module,
       supportsWebRedemption: false,
     });
-    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toBe(
-      'ignored',
-    );
+    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toEqual({
+      outcome: 'ignored',
+    });
     expect(Purchases.parseAsWebPurchaseRedemption).not.toHaveBeenCalled();
   });
 
@@ -167,9 +167,9 @@ describe('createRevenueCat', () => {
       loadSdk: async () => module,
       supportsWebRedemption: true,
     });
-    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toBe(
-      'ignored',
-    );
+    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toEqual({
+      outcome: 'ignored',
+    });
     expect(Purchases.parseAsWebPurchaseRedemption).toHaveBeenCalledTimes(1);
     expect(Purchases.redeemWebPurchase).not.toHaveBeenCalled();
   });
@@ -179,13 +179,20 @@ describe('createRevenueCat', () => {
     (Purchases.parseAsWebPurchaseRedemption as jest.Mock).mockResolvedValue({
       redemptionLink: 'https://x',
     });
+    const customerInfo = { entitlements: { active: { premium: {} } } };
+    (Purchases.redeemWebPurchase as jest.Mock).mockResolvedValue({
+      result: 'SUCCESS',
+      customerInfo,
+    });
     const rc = create({
       loadSdk: async () => module,
       supportsWebRedemption: true,
     });
-    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toBe(
-      'redeemed',
-    );
+    // Le customerInfo du SDK est propagé pour être appliqué sans relecture.
+    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toEqual({
+      outcome: 'redeemed',
+      customerInfo,
+    });
     expect(Purchases.redeemWebPurchase).toHaveBeenCalledTimes(1);
   });
 
@@ -204,8 +211,9 @@ describe('createRevenueCat', () => {
       loadSdk: async () => module,
       supportsWebRedemption: true,
     });
-    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toBe(
-      expected,
-    );
+    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toEqual({
+      outcome: expected,
+      customerInfo: undefined,
+    });
   });
 });
