@@ -1,13 +1,13 @@
 import { Box } from '@/components/ui/box';
+import { useGoBack } from '@/hooks/useGoBack';
 import { applyCustomerInfo } from '@/services/purchases/premiumStore';
 import { revenueCat } from '@/services/purchases/revenuecat';
-import { useRouter } from 'expo-router';
 import type { CustomerInfo } from 'react-native-purchases';
 import RevenueCatUI from 'react-native-purchases-ui';
 import AchatIndisponible from './components/AchatIndisponible';
 
 const Paywall = () => {
-  const router = useRouter();
+  const goBack = useGoBack();
 
   if (!revenueCat.isPurchasesConfigured()) {
     return <AchatIndisponible />;
@@ -19,7 +19,7 @@ const Paywall = () => {
    */
   const onPremiumObtained = (customerInfo: CustomerInfo) => {
     if (applyCustomerInfo(customerInfo)) {
-      router.back();
+      goBack();
     }
   };
 
@@ -32,7 +32,7 @@ const Paywall = () => {
         onRestoreCompleted={({ customerInfo }) =>
           onPremiumObtained(customerInfo)
         }
-        onDismiss={() => router.back()}
+        onDismiss={goBack}
       />
     </Box>
   );

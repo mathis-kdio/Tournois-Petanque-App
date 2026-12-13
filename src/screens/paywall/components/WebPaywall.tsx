@@ -4,15 +4,15 @@ import { Button, ButtonText } from '@/components/ui/button';
 import { ScrollView } from '@/components/ui/scroll-view';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
+import { useGoBack } from '@/hooks/useGoBack';
 import { buildWebPaywallUrl } from '@/services/purchases/webPaywallUrl';
-import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import AchatIndisponible from './AchatIndisponible';
 
 const WebPaywall = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const router = useRouter();
+  const goBack = useGoBack();
 
   const paywallUrl = buildWebPaywallUrl(user?.id);
 
@@ -43,7 +43,7 @@ const WebPaywall = () => {
           <Button action="primary" onPress={ouvrirPaywallWeb}>
             <ButtonText>{t('voir_offres_payer')}</ButtonText>
           </Button>
-          <Button onPress={() => router.back()}>
+          <Button onPress={goBack}>
             <ButtonText>{t('annuler')}</ButtonText>
           </Button>
         </VStack>
