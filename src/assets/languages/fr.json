@@ -330,6 +330,7 @@
     "premium_soutien": "Soutenez le développement de l'application",
     "achat_indisponible": "Achats indisponibles pour le moment.",
     "paywall_web_note": "Paiement sécurisé (Stripe) dans votre navigateur, puis retour automatique dans l'application.",
-    "voir_offres_payer": "Voir les offres et payer"
+    "voir_offres_payer": "Voir les offres et payer",
+    "redemption_erreur_autre_compte": "Ce paiement est rattaché à un autre compte. Connectez-vous avec le compte utilisé pour payer : le lien reste valable."
   }
 }

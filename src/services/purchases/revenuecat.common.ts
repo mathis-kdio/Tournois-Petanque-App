@@ -22,8 +22,9 @@ interface RevenueCatDeps {
 }
 
 /**
- * Résultat d'une tentative de redemption, explicite pour l'appelant : les trois
- * causes d'« aucun achat à traiter » n'ont pas la même réaction attendue.
+ * Résultat d'une tentative de redemption, explicite pour l'appelant : « rien à
+ * traiter », « à retenter » et « échec définitif » n'ont pas la même réaction
+ * attendue (l'URL de retour est nettoyée ou conservée selon les cas).
  */
 export type RedemptionOutcome =
   /** Pas un lien de redemption, ou plateforme/configuration sans redemption. */
@@ -34,7 +35,11 @@ export type RedemptionOutcome =
   | 'redeemed'
   /** Échec transitoire : laisser l'URL intacte pour un nouvel essai. */
   | 'retryable'
-  /** Échec définitif : nettoyer l'URL pour ne pas retenter en boucle. */
+  /** Lien expiré : jeton mort, nettoyer l'URL. */
+  | 'expired'
+  /** Achat rattaché à un autre compte : le jeton reste valable, le signaler. */
+  | 'belongs-to-other-user'
+  /** Jeton invalide : nettoyer l'URL pour ne pas retenter en boucle. */
   | 'failed';
 
 /**
@@ -56,9 +61,9 @@ const REDEMPTION_OUTCOME: Record<
 > = {
   SUCCESS: 'redeemed',
   ERROR: 'retryable',
-  PURCHASE_BELONGS_TO_OTHER_USER: 'failed',
+  PURCHASE_BELONGS_TO_OTHER_USER: 'belongs-to-other-user',
   INVALID_TOKEN: 'failed',
-  EXPIRED: 'failed',
+  EXPIRED: 'expired',
 };
 
 /**

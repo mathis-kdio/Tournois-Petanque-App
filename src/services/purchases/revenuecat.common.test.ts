@@ -213,9 +213,9 @@ describe('createRevenueCat', () => {
 
   it.each([
     ['ERROR', 'retryable'],
-    ['EXPIRED', 'failed'],
+    ['EXPIRED', 'expired'],
     ['INVALID_TOKEN', 'failed'],
-    ['PURCHASE_BELONGS_TO_OTHER_USER', 'failed'],
+    ['PURCHASE_BELONGS_TO_OTHER_USER', 'belongs-to-other-user'],
   ])('classe le résultat %s en « %s »', async (result, expected) => {
     const { Purchases, module } = makeSdk();
     (Purchases.parseAsWebPurchaseRedemption as jest.Mock).mockResolvedValue({

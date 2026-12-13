@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { applyCustomerInfo, getEpoch, refreshPremium } from './premiumStore';
 import { urlWithoutRedemptionToken } from './redemptionUrl';
@@ -26,8 +26,14 @@ const MAX_REDEMPTION_TRIES = 3;
  * sinon l'achat s'impute à l'identifiant anonyme et le client paie sans statut
  * premium. `subscribeSessionLink` publie l'état courant à l'abonnement, donc un
  * seul chemin couvre « déjà rattaché » et « rattaché après coup ».
+ *
+ * L'échec définitif qui laisse le client sans premium est rendu à l'appelant
+ * (`redemptionError`, une clé i18n) pour être affiché : un `console.warn` ne
+ * vaut pas un retour visible après un paiement.
  */
 export function useWebPurchaseRedemption() {
+  const [redemptionError, setRedemptionError] = useState<string | null>(null);
+
   useEffect(() => {
     if (Platform.OS !== 'web' || !revenueCat.isPurchasesConfigured()) {
       return;
@@ -100,12 +106,27 @@ export function useWebPurchaseRedemption() {
             '[RevenueCat] redemption web : nombre maximal de tentatives atteint',
           );
         }
+      } else if (outcome === 'belongs-to-other-user') {
+        // L'achat est rattaché à un autre compte : le jeton reste valable pour
+        // le bon compte, l'URL est donc conservée et l'erreur remontée.
+        console.warn(
+          '[RevenueCat] redemption web : achat rattaché à un autre compte',
+        );
+        setRedemptionError('redemption_erreur_autre_compte');
       } else {
+        // 'expired' ou 'failed' : jeton mort, inutile de retenter. Pas de
+        // message : le lien est simplement nettoyé, sans erreur de paiement
+        // affichée à un client qui n'a peut-être jamais payé.
         console.warn('[RevenueCat] redemption web échouée :', outcome);
       }
-      // Échec définitif : on retire le jeton pour ne pas retenter en boucle.
-      // Une erreur transitoire laisse l'URL intacte pour le nouvel essai.
-      if (outcome !== 'retryable') {
+      // Nettoyage de l'URL : succès (docs/plan-revenuecat.md), jeton expiré ou
+      // invalide. Un échec transitoire et un achat rattaché à un autre compte
+      // conservent leur jeton : il reste utilisable.
+      if (
+        outcome === 'redeemed' ||
+        outcome === 'expired' ||
+        outcome === 'failed'
+      ) {
         window.history.replaceState(
           {},
           '',
@@ -125,4 +146,6 @@ export function useWebPurchaseRedemption() {
       unsubscribe();
     };
   }, []);
+
+  return { redemptionError };
 }
