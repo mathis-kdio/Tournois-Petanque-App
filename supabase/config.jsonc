@@ -1,4 +1,13 @@
 {
+  // Fichier de configuration LOCAL (CLI Supabase, `supabase start`).
+  //
+  // Il ne décrit pas le projet hébergé : `project_id` vient du nom du dossier,
+  // `site_url` / `additional_redirect_urls` pointent sur 127.0.0.1 et les
+  // valeurs `env(...)` sont lues dans l'environnement de la machine. Aucun
+  // secret n'est stocké ici (ils passent par `supabase secrets set`).
+  //
+  // Ne pas lancer `supabase config push` sans avoir repris chaque clé : ce
+  // fichier écraserait la configuration du projet distant.
   "$schema": "https://supabase.com/schemas/config/v1.json",
   // For detailed configuration reference documentation, visit:
   // https://supabase.com/docs/guides/local-development/cli/config
