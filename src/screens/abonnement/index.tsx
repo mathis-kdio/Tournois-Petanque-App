@@ -4,6 +4,7 @@ import { Button, ButtonIcon, ButtonText } from '@/components/ui/button';
 import { Divider } from '@/components/ui/divider';
 import { LoaderIcon, StarIcon } from '@/components/ui/icon';
 import { ScrollView } from '@/components/ui/scroll-view';
+import { Spinner } from '@/components/ui/spinner';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import {
@@ -44,13 +45,14 @@ const Abonnement = () => {
     <ScrollView className="h-1 bg-custom-background">
       <TopBarBack title={t('abonnement_titre')} />
       <VStack className="flex-1 px-10 justify-between" space="xl">
-        <Text className="text-typography-white text-md text-center">
-          {isLoading
-            ? '...'
-            : isPremium
-              ? t('abonnement_premium_actif')
-              : t('aucun_abonnement')}
-        </Text>
+        {isLoading ? (
+          // `'...'` en dur n'était ni traduit ni lu par un lecteur d'écran.
+          <Spinner size="large" aria-label={t('chargement')} />
+        ) : (
+          <Text className="text-typography-white text-md text-center">
+            {isPremium ? t('abonnement_premium_actif') : t('aucun_abonnement')}
+          </Text>
+        )}
         <Button onPress={restaurer} isDisabled={restoring}>
           <ButtonIcon as={LoaderIcon} />
           <ButtonText className="ml-2">{t('restaurer_achats')}</ButtonText>
@@ -60,7 +62,7 @@ const Abonnement = () => {
           {t('avantages_premium')}
         </Text>
         <Avantages />
-        {isPremium ? (
+        {isLoading ? null : isPremium ? (
           Platform.OS !== 'web' && (
             <Button onPress={openStoreSubscriptions}>
               <ButtonIcon as={StarIcon} />
