@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { refreshPremium } from './premiumStore';
+import { urlWithoutRedemptionToken } from './redemptionUrl';
 import { revenueCat } from './revenuecat';
 import type { RedemptionOutcome } from './revenuecat.common';
 import { subscribeSessionLink, type SessionLinkState } from './sessionLink';
@@ -72,10 +73,14 @@ export function useWebPurchaseRedemption() {
       } else {
         console.warn('[RevenueCat] redemption web échouée :', outcome);
       }
-      // Échec définitif : on nettoie l'URL pour ne pas retenter en boucle.
-      // Une erreur transitoire la laisse intacte pour un nouvel essai.
+      // Échec définitif : on retire le jeton pour ne pas retenter en boucle.
+      // Une erreur transitoire laisse l'URL intacte pour le nouvel essai.
       if (outcome !== 'retryable') {
-        window.history.replaceState({}, '', window.location.pathname);
+        window.history.replaceState(
+          {},
+          '',
+          urlWithoutRedemptionToken(window.location.href),
+        );
       }
     };
 
