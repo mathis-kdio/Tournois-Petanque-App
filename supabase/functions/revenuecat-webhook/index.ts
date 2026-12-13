@@ -38,7 +38,13 @@ function json(body: unknown, status = 200): Response {
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Taille maximale acceptée pour un payload RevenueCat (garde-fou). */
+/**
+ * Taille maximale acceptée pour un payload RevenueCat (garde-fou).
+ *
+ * Vérifiée deux fois : sur `content-length` (rejet rapide, avant toute lecture)
+ * puis sur les octets réellement lus, car un corps `Transfer-Encoding: chunked`
+ * n'a pas de `content-length` — la pré-garde seule serait contournable.
+ */
 const MAX_BODY_BYTES = 64_000;
 
 /** Corps accepté : payload v2 (`{ event }`) ou v1 (l'event à la racine). */
@@ -65,9 +71,17 @@ export async function handle(req: Request): Promise<Response> {
     return json({ error: 'unauthorized' }, 401);
   }
 
+  // La pré-garde `content-length` ci-dessus ne borne que ce que le client
+  // annonce. On borne donc la lecture réelle, puis on parse depuis ce buffer :
+  // le corps n'est lu qu'une fois.
+  const buf = new Uint8Array(await req.arrayBuffer());
+  if (buf.byteLength > MAX_BODY_BYTES) {
+    return json({ error: 'payload too large' }, 413);
+  }
+
   let body: WebhookBody;
   try {
-    body = (await req.json()) as WebhookBody;
+    body = JSON.parse(new TextDecoder().decode(buf)) as WebhookBody;
   } catch {
     return json({ error: 'invalid json' }, 400);
   }
@@ -95,8 +109,11 @@ export async function handle(req: Request): Promise<Response> {
     return json({ error: 'webhook secret not configured' }, 500);
   }
 
+  // Payload authentifié mais inexploitable : répondre 200 le ferait perdre,
+  // RevenueCat ne rejouant pas un 2xx. Le 400 est assumé — un retry vaut mieux
+  // qu'un octroi perdu ; l'event TEST explicite, lui, sort plus haut.
   if (!type || !appUserId) {
-    return json({ received: true, skipped: true });
+    return json({ error: 'missing fields' }, 400);
   }
 
   // Filet de sécurité, pas un cas nominal : events de test, événement émis avant
@@ -112,8 +129,10 @@ export async function handle(req: Request): Promise<Response> {
       received: true,
       type,
       skipped: analysis.skipped,
-      // Diagnostic du bouton « Send test event » : confirme que le secret est vu.
-      ...(type === 'TEST' ? { secretConfigured: !!secret } : {}),
+      // Diagnostic du bouton « Send test event » : confirme que le secret est
+      // vu. `!!secret` serait toujours vrai ici, le cas sans secret sortant plus
+      // haut ; on n'annonce donc le diagnostic que là où il renseigne.
+      ...(type === 'TEST' ? { secretConfigured: true } : {}),
     });
   }
 
