@@ -24,12 +24,11 @@ export async function setAutoSyncEnabled(enabled: boolean): Promise<void> {
  * Règle unique de la synchro : elle est réservée au premium, quel que soit le
  * déclencheur. Les écrans ne décident que de la réaction au refus (paywall ou
  * toast) ; côté React, `usePremiumAccess` porte la même règle de façon réactive.
+ * `false` pour un non-premium, quelle que soit la valeur stockée.
  */
-export function isSyncAllowed(): boolean {
-  return getIsPremium();
-}
-
-/** false pour un non-premium, quelle que soit la valeur stockée. */
 export async function isAutoSyncActive(): Promise<boolean> {
-  return isSyncAllowed() && getAutoSyncEnabled();
+  if (!getIsPremium()) {
+    return false;
+  }
+  return getAutoSyncEnabled();
 }

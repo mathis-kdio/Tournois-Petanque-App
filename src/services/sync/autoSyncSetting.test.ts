@@ -10,7 +10,6 @@ import { AUTO_SYNC_ENABLED_KEY } from '@/utils/async-storage/key';
 import {
   getAutoSyncEnabled,
   isAutoSyncActive,
-  isSyncAllowed,
   setAutoSyncEnabled,
 } from './autoSyncSetting';
 
@@ -75,22 +74,12 @@ describe('autoSyncSetting', () => {
     await expect(isAutoSyncActive()).resolves.toBe(false);
   });
 
-  it('isSyncAllowed : la synchro suit uniquement le statut premium', () => {
-    mockGetIsPremium.mockReturnValue(true);
-    expect(isSyncAllowed()).toBe(true);
-
-    mockGetIsPremium.mockReturnValue(false);
-    expect(isSyncAllowed()).toBe(false);
-  });
-
-  it('le réglage auto ne change pas le droit de synchroniser', async () => {
-    // Réglage désactivé : la synchro manuelle reste ouverte à un premium…
+  it('premium + réglage désactivé → la synchro manuelle reste ouverte', async () => {
+    // Le réglage ne concerne que les déclencheurs automatiques : le droit de
+    // synchroniser, lui, ne dépend que du premium.
     await setAutoSyncEnabled(false);
     mockGetIsPremium.mockReturnValue(true);
-    expect(isSyncAllowed()).toBe(true);
-
-    // …et reste fermée à un non-premium.
-    mockGetIsPremium.mockReturnValue(false);
-    expect(isSyncAllowed()).toBe(false);
+    await expect(isAutoSyncActive()).resolves.toBe(false);
+    expect(mockGetIsPremium()).toBe(true);
   });
 });

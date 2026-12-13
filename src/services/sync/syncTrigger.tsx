@@ -24,11 +24,12 @@
 
 import { useAuth } from '@/components/supabase/SessionProvider';
 import { onSyncWrite } from '@/db/sync/writeBus';
-import { refreshPremium, usePremium } from '@/services/purchases/premiumStore';
 import {
-  isAutoSyncActive,
-  isSyncAllowed,
-} from '@/services/sync/autoSyncSetting';
+  getIsPremium,
+  refreshPremium,
+  useIsPremium,
+} from '@/services/purchases/premiumStore';
+import { isAutoSyncActive } from '@/services/sync/autoSyncSetting';
 import { AccountDeletedDialog } from '@/services/sync/components/AccountDeletedDialog';
 import { AdoptionDialog } from '@/services/sync/components/AdoptionDialog';
 import { RecoveringOverlay } from '@/services/sync/components/RecoveringOverlay';
@@ -102,7 +103,7 @@ export function useSyncRefresh(): SyncRefreshContextValue {
 export function useSyncTrigger() {
   const { user } = useAuth();
   const userId = user?.id;
-  const { isPremium } = usePremium();
+  const isPremium = useIsPremium();
 
   const lastSyncRef = useRef<number>(0);
   const isOnlineRef = useRef<boolean>(true);
@@ -128,7 +129,7 @@ export function useSyncTrigger() {
     async (reason: string, trigger: 'auto' | 'manual' = 'auto') => {
       if (!userId) return;
       const allowed =
-        trigger === 'auto' ? await isAutoSyncActive() : isSyncAllowed();
+        trigger === 'auto' ? await isAutoSyncActive() : getIsPremium();
       if (!allowed) return;
       // Adoption en attente de choix → suspendre les cycles automatiques
       // (le choix de l'utilisateur déclenchera la synchro adaptée).
