@@ -13,6 +13,8 @@ coverage
 .extra
 serviceAccountKeyPath.json
 .env.local
+.env
+supabase/.env
 
 # Playwright
 /test-results/
