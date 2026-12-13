@@ -29,7 +29,7 @@ import {
   refreshPremium,
   usePremiumState,
 } from '@/services/purchases/premiumStore';
-import { isAutoSyncActive } from '@/services/sync/autoSyncSetting';
+import { canAutoSync } from '@/services/sync/autoSyncSetting';
 import { AccountDeletedDialog } from '@/services/sync/components/AccountDeletedDialog';
 import { AdoptionDialog } from '@/services/sync/components/AdoptionDialog';
 import { RecoveringOverlay } from '@/services/sync/components/RecoveringOverlay';
@@ -134,7 +134,7 @@ export function useSyncTrigger() {
       let syncing = false;
       try {
         const allowed =
-          trigger === 'auto' ? await isAutoSyncActive() : getIsPremium();
+          trigger === 'auto' ? await canAutoSync() : getIsPremium();
         if (!allowed) return;
         // Adoption en attente de choix → suspendre les cycles automatiques
         // (le choix de l'utilisateur déclenchera la synchro adaptée).
@@ -192,7 +192,7 @@ export function useSyncTrigger() {
     async (reason: string) => {
       if (!userId) return;
       // Push automatique = synchro automatique (premium uniquement).
-      if (!(await isAutoSyncActive())) return;
+      if (!(await canAutoSync())) return;
 
       console.log(`[sync] push triggered: ${reason}`);
       const result = await push({ userId });

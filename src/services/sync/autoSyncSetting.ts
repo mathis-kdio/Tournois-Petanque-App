@@ -10,10 +10,13 @@ import { getIsPremium } from '@/services/purchases/premiumStore';
 import { AUTO_SYNC_ENABLED_KEY } from '@/utils/async-storage/key';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+/** Valeur par défaut du réglage, aussi utilisée par l'UI (lecture impossible). */
+export const AUTO_SYNC_DEFAULT = true;
+
 /** true par défaut si le réglage n'a jamais été enregistré. */
 export async function getAutoSyncEnabled(): Promise<boolean> {
   const raw = await AsyncStorage.getItem(AUTO_SYNC_ENABLED_KEY);
-  return raw === null ? true : raw === 'true';
+  return raw === null ? AUTO_SYNC_DEFAULT : raw === 'true';
 }
 
 export async function setAutoSyncEnabled(enabled: boolean): Promise<void> {
@@ -26,7 +29,7 @@ export async function setAutoSyncEnabled(enabled: boolean): Promise<void> {
  * toast) ; côté React, `usePremiumAccess` porte la même règle de façon réactive.
  * `false` pour un non-premium, quelle que soit la valeur stockée.
  */
-export async function isAutoSyncActive(): Promise<boolean> {
+export async function canAutoSync(): Promise<boolean> {
   if (!getIsPremium()) {
     return false;
   }

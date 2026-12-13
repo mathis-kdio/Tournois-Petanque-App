@@ -1,4 +1,5 @@
 import {
+  AUTO_SYNC_DEFAULT,
   getAutoSyncEnabled,
   setAutoSyncEnabled,
 } from '@/services/sync/autoSyncSetting';
@@ -17,7 +18,7 @@ export function useAutoSyncEnabled() {
       .catch(() => {
         // Lecture impossible : retomber sur le défaut (activé) plutôt que
         // laisser le réglage bloqué sur « chargement » pour toute la session.
-        if (!cancelled) setStored(true);
+        if (!cancelled) setStored(AUTO_SYNC_DEFAULT);
       });
     return () => {
       cancelled = true;

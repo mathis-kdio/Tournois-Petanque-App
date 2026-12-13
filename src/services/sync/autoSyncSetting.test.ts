@@ -9,7 +9,7 @@
 import { AUTO_SYNC_ENABLED_KEY } from '@/utils/async-storage/key';
 import {
   getAutoSyncEnabled,
-  isAutoSyncActive,
+  canAutoSync,
   setAutoSyncEnabled,
 } from './autoSyncSetting';
 
@@ -57,21 +57,21 @@ describe('autoSyncSetting', () => {
 
   it('premium + réglage activé → synchro auto active', async () => {
     mockGetIsPremium.mockReturnValue(true);
-    await expect(isAutoSyncActive()).resolves.toBe(true);
+    await expect(canAutoSync()).resolves.toBe(true);
   });
 
   it('premium + réglage désactivé → synchro auto inactive', async () => {
     mockGetIsPremium.mockReturnValue(true);
     await setAutoSyncEnabled(false);
-    await expect(isAutoSyncActive()).resolves.toBe(false);
+    await expect(canAutoSync()).resolves.toBe(false);
   });
 
   it('non premium → synchro auto inactive même si le réglage est activé', async () => {
     mockGetIsPremium.mockReturnValue(false);
-    await expect(isAutoSyncActive()).resolves.toBe(false);
+    await expect(canAutoSync()).resolves.toBe(false);
 
     await setAutoSyncEnabled(true);
-    await expect(isAutoSyncActive()).resolves.toBe(false);
+    await expect(canAutoSync()).resolves.toBe(false);
   });
 
   it('premium + réglage désactivé → la synchro manuelle reste ouverte', async () => {
@@ -79,7 +79,7 @@ describe('autoSyncSetting', () => {
     // synchroniser, lui, ne dépend que du premium.
     await setAutoSyncEnabled(false);
     mockGetIsPremium.mockReturnValue(true);
-    await expect(isAutoSyncActive()).resolves.toBe(false);
+    await expect(canAutoSync()).resolves.toBe(false);
     expect(mockGetIsPremium()).toBe(true);
   });
 });
