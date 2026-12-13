@@ -42,10 +42,18 @@ const linkRevenueCat = async ({
   isCurrent,
 }: LinkParams): Promise<void> => {
   if (!userId) {
-    await revenueCat.logoutRevenueCat();
-    if (!isCurrent()) return;
+    // Aucun compte : ni achat ni synchro ne sont possibles (le paywall redirige
+    // vers /connexion, cf. docs/plan-revenuecat.md § 0), donc il n'y a rien à
+    // lire côté RevenueCat — une lecture `customerInfo` anonyme ne peut rien
+    // accorder. Au démarrage le SDK n'est pas encore rattaché : inutile de le
+    // déconnecter. On ne le fait que si un compte était lié (déconnexion).
+    if (typeof previous === 'string') {
+      await revenueCat.logoutRevenueCat();
+      if (!isCurrent()) return;
+    }
     markSessionNotLinked();
-    return refreshPremium();
+    settlePremiumLoading();
+    return;
   }
 
   // Passage direct d'un compte à un autre : sans `logOut`, le SDK conserve

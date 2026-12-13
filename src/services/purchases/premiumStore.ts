@@ -96,7 +96,7 @@ let inFlightRefresh: Promise<void> | null = null;
 
 export function resetPremium(): void {
   // Invalide la lecture en vol **et** la déduplication : sinon le refresh qui
-  // suit `logIn` réutiliserait la promesse anonyme.
+  // suit `logIn` réutiliserait la promesse de la session précédente.
   epoch += 1;
   inFlightRefresh = null;
   patch({
@@ -128,8 +128,8 @@ async function doRefreshPremium(epochAtStart: number): Promise<void> {
   setLoading(true);
   try {
     const info = await revenueCat.getCustomerInfo();
-    // Lecture démarrée sous une autre époque : autre compte ou état anonyme du
-    // démarrage, elle n'écrase rien et ne referme pas le chargement courant.
+    // Lecture démarrée sous une autre époque : autre compte, elle n'écrase rien
+    // et ne referme pas le chargement courant.
     if (info && epochAtStart === epoch) {
       applyCustomerInfo(info);
     }
@@ -165,6 +165,15 @@ export async function restoreAndApply(): Promise<boolean> {
 
 let listenerInitialized = false;
 
+/**
+ * Abonne le listener du SDK (via `ensureConfigured`, qui configure RevenueCat).
+ *
+ * Aucune lecture n'est déclenchée ici : le statut premium arrive toujours avec
+ * la session (`applyLoginCustomerInfo` sur le `customerInfo` de `logIn`, sinon
+ * `refreshPremium()` depuis `SessionProvider`). Lire avant de connaître le
+ * compte ne pourrait que renvoyer l'état anonyme du SDK, qui ne vaut jamais
+ * premium (docs/plan-revenuecat.md § 0).
+ */
 export function initPremiumListener(): void {
   if (!revenueCat.isPurchasesConfigured()) {
     return;
@@ -182,7 +191,6 @@ export function initPremiumListener(): void {
       listenerInitialized = false;
       console.warn('[RevenueCat] listener error', e);
     });
-  refreshPremium();
 }
 
 export function usePremiumState(): PremiumState {

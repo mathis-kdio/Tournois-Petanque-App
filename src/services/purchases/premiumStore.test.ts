@@ -95,6 +95,14 @@ describe('premiumStore', () => {
     expect(rc.addCustomerInfoListener).toHaveBeenCalledTimes(1);
   });
 
+  it("ne lit pas le statut à l'initialisation (aucun compte connu)", () => {
+    // Sans session, le SDK est anonyme : une lecture ne pourrait rien accorder
+    // (docs/plan-revenuecat.md § 0). Le statut arrive avec le logIn.
+    const { store, rc } = load();
+    store.initPremiumListener();
+    expect(rc.getCustomerInfo).not.toHaveBeenCalled();
+  });
+
   it("réessaie d'abonner le listener après un échec d'initialisation", async () => {
     const { store, rc } = load();
     rc.addCustomerInfoListener.mockRejectedValueOnce(new Error('load failed'));
