@@ -67,9 +67,9 @@ const Compte = () => {
   const forceSync = useForceSync();
 
   const forcerSynchronisation = async () => {
+    if (!user || actionLoading) return;
     // Hors premium : redirige vers le paywall et n'exécute rien.
     if (!guard()) return;
-    if (!user || actionLoading) return;
     setActionLoading(true);
     await forceSync();
     setActionLoading(false);
@@ -113,6 +113,7 @@ const Compte = () => {
           <Button
             onPress={forcerSynchronisation}
             isDisabled={!user || actionLoading}
+            accessibilityHint={isPremium ? undefined : t('sync_auto_premium')}
           >
             <ButtonIcon as={isPremium ? LoaderIcon : LockIcon} />
             <ButtonText className="ml-2">
