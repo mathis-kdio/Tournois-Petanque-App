@@ -26,4 +26,14 @@ describe('urlWithoutRedemptionToken', () => {
     );
     expect(urlWithoutRedemptionToken('https://app.test/?a=1')).toBe('/?a=1');
   });
+
+  it('renvoie une URL relative inchangée sans jeter', () => {
+    expect(
+      urlWithoutRedemptionToken(`/compte?${REDEMPTION_TOKEN_PARAM}=abc`),
+    ).toBe(`/compte?${REDEMPTION_TOKEN_PARAM}=abc`);
+  });
+
+  it('renvoie une entrée invalide inchangée sans jeter', () => {
+    expect(urlWithoutRedemptionToken('::::')).toBe('::::');
+  });
 });
