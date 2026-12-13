@@ -13,12 +13,12 @@ import { Heading } from '@/components/ui/heading';
 import { CloseIcon, Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
+import { usePremiumAccess } from '@/services/purchases/usePremiumAccess';
 import {
   checkLogout,
   forceLogoutAndPurge,
   logoutAndPurge,
 } from '@/services/sync/syncAccount';
-import { usePremiumAccess } from '@/services/purchases/usePremiumAccess';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Alert } from 'react-native';
