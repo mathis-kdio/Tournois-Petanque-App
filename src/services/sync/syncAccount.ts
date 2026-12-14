@@ -254,15 +254,35 @@ export async function adoptMerge(
   return syncCycle({ userId, onProgress: options.onProgress });
 }
 
-/** Choix « remplacer par les données du compte » : purge puis pull complet. */
+/**
+ * Choix « remplacer par les données du compte » : pull complet avec purge
+ * locale transactionnelle.
+ *
+ * La purge n'est plus faite avant le pull : elle vit dans la transaction
+ * d'application du moteur (`replaceLocal`). Un refus premium (`premiumRequired`)
+ * ou un échec réseau laisse donc le miroir local intact, au lieu de détruire
+ * les données puis de découvrir que rien ne peut être récupéré.
+ */
 export async function adoptReplace(
   userId: string,
   options: AdoptionOptions = {},
 ) {
   await setAdoptionPending(false);
-  await purgeLocalData('login_replace_purge', userId);
   await setLocalDataOwner(userId);
-  return pull({ userId, onProgress: options.onProgress });
+  const result = await pull({
+    userId,
+    replaceLocal: true,
+    onProgress: options.onProgress,
+  });
+  // Journalisé seulement si le remplacement a bien eu lieu.
+  if (result.errors.length === 0 && !result.premiumRequired) {
+    try {
+      await addPurgeLogEntry({ action: 'login_replace_purge', userId });
+    } catch (err) {
+      console.warn('[sync] journal de purge non écrit:', err);
+    }
+  }
+  return result;
 }
 
 // ─── Logout : purge locale conditionnelle ─────────────────────────────

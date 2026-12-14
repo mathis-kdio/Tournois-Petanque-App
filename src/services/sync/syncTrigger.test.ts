@@ -64,6 +64,10 @@ jest.mock('@react-native-community/netinfo', () => ({
   },
 }));
 
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+
 // Composants d'UI de la synchro (gluestack + i18n) : hors sujet ici.
 jest.mock('@/services/sync/components/AccountDeletedDialog', () => ({
   AccountDeletedDialog: () => null,

@@ -114,7 +114,11 @@ const mockDb = {
     })),
   })),
   insert: jest.fn(() => ({
-    values: jest.fn().mockResolvedValue(undefined),
+    // `upsertSyncState` enchaîne onConflictDoUpdate ; les autres inserts sont
+    // simplement attendus.
+    values: jest.fn(() => ({
+      onConflictDoUpdate: jest.fn().mockResolvedValue(undefined),
+    })),
   })),
   update: jest.fn(() => ({
     set: jest.fn(() => ({
@@ -285,7 +289,7 @@ describe('syncAccount', () => {
   });
 
   describe('adoptReplace', () => {
-    it('purge toutes les tables (sync + transitoires) + sync_state, puis pull', async () => {
+    it('purge toutes les tables (sync + transitoires) + sync_state dans la transaction du pull', async () => {
       // 9 sync + 3 preparation + sync_state = 13 deletes, plus le BEGIN/COMMIT
       const result = await adoptReplace(USER_ID);
 
@@ -296,15 +300,25 @@ describe('syncAccount', () => {
       // Pull exécuté (select distant paginé)
       expect(mockSelectRemoteRange).toHaveBeenCalled();
       expect(result.errors).toHaveLength(0);
-      // Propriétaire effacé (purgeLocalData) puis réenregistré (adoptReplace),
-      // flag adoption pending cleared, purge journalisée.
-      expect(mockRemoveItem).toHaveBeenCalledWith('localDataOwnerKey');
+      // Propriétaire réenregistré, flag adoption pending cleared, purge
+      // journalisée après succès.
       expect(mockSetItem).toHaveBeenCalledWith('localDataOwnerKey', USER_ID);
       expect(mockRemoveItem).toHaveBeenCalledWith('adoptionPendingKey');
       expect(mockSetItem).toHaveBeenCalledWith(
         'syncPurgeLogKey',
         expect.stringContaining('login_replace_purge'),
       );
+    });
+
+    it('refus premium : ne purge rien et remonte le refus', async () => {
+      // Le serveur refuse la lecture : la purge ne doit pas avoir eu lieu.
+      mockRpc.mockResolvedValue({ data: false, error: null });
+
+      const result = await adoptReplace(USER_ID);
+
+      expect(result.premiumRequired).toBe(true);
+      expect(mockDb.delete).not.toHaveBeenCalled();
+      expect(mockRemoveItem).not.toHaveBeenCalledWith('localDataOwnerKey');
     });
 
     it('traverse la progression du pull vers l overlay de récupération', async () => {

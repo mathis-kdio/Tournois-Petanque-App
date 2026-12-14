@@ -15,7 +15,13 @@
  * avec une base sqlite in-memory et un mock de supabase-js.
  */
 
-import { joueursSuggestion, syncState } from '@/db/schema';
+import {
+  joueursPreparationTournois,
+  joueursSuggestion,
+  preparationTournoi,
+  syncState,
+  terrainsPreparationTournois,
+} from '@/db/schema';
 import { getDrizzleDb } from '@/db/useDatabaseMigrations';
 import { supabaseClient } from '@/utils/supabase';
 import {
@@ -58,6 +64,13 @@ export interface SyncEngineOptions {
   maxRetries?: number;
   /** Progression du pull : appelé après chaque page téléchargée (lignes reçues au total). */
   onProgress?: (received: number) => void;
+  /**
+   * Vrai pour un pull d'adoption « remplacer » : les données locales sont
+   * purgées **dans la transaction d'application**, après un fetch réussi.
+   * Un refus premium ou une erreur réseau laisse donc le miroir local intact,
+   * là où une purge préalable détruisait tout avant de découvrir le refus.
+   */
+  replaceLocal?: boolean;
 }
 
 /** Connexion Drizzle ou transaction ouverte (pull). */
@@ -474,6 +487,23 @@ export async function pull(
 }
 
 /**
+ * Vide le miroir local : tables synchronisées, tables transitoires et curseur.
+ *
+ * À exécuter **dans** la transaction du pull d'adoption « remplacer » : la
+ * purge n'est visible qu'une fois les lignes distantes appliquées, et toute
+ * erreur annule l'ensemble.
+ */
+async function deleteLocalMirror(db: DbOrTx): Promise<void> {
+  for (const name of PULL_ORDER) {
+    await db.delete(SYNC_TABLES[name].table);
+  }
+  await db.delete(joueursPreparationTournois);
+  await db.delete(terrainsPreparationTournois);
+  await db.delete(preparationTournoi);
+  await db.delete(syncState);
+}
+
+/**
  * Implémentation du pull (sans verrou — appelée par pull() et syncCycle()
  * qui détiennent déjà le mutex).
  */
@@ -481,6 +511,7 @@ async function runPull(
   options: SyncEngineOptions,
 ): Promise<{ pulled: number; errors: string[]; premiumRequired: boolean }> {
   const { userId, batchSize = 200, onProgress } = options;
+  const replaceLocal = options.replaceLocal === true;
   const db = getDrizzleDb();
   const errors: string[] = [];
 
@@ -488,7 +519,8 @@ async function runPull(
   // Curseur trop vieux (> rétention des tombstones) → pull complet :
   // les suppressions des 30 derniers jours ne sont plus récupérables,
   // repartir de zéro évite de ressusciter des lignes supprimées ailleurs.
-  const storedPulledAt = stateRow?.lastPulledAt ?? 0;
+  // Remplacement complet : on repart de zéro par définition.
+  const storedPulledAt = replaceLocal ? 0 : (stateRow?.lastPulledAt ?? 0);
   const clockOffset = stateRow?.clockOffset ?? 0;
   // Le curseur est en base serveur : on compare en ramenant l'heure locale
   // en base serveur (local + clockOffset), sinon une horloge locale décalée
@@ -566,6 +598,19 @@ async function runPull(
       return { pulled: 0, errors, premiumRequired: true };
     }
 
+    // Remplacement complet d'un compte distant vide : la purge doit quand
+    // même avoir lieu, dans une transaction, puis le curseur repart de
+    // maintenant pour éviter de refaire un pull complet à chaque cycle.
+    if (replaceLocal) {
+      await runInBulkTransaction(db, async () => {
+        await deleteLocalMirror(db);
+        await upsertSyncState(db, userId, {
+          lastPulledAt: Date.now() + clockOffset,
+        });
+      });
+      return { pulled: 0, errors, premiumRequired: false };
+    }
+
     // Même sans ligne reçue, un pull complet forcé (curseur > 30 jours) doit
     // faire avancer le curseur stocké (base serveur : local + clockOffset) :
     // sinon, avec un compte distant vide, chaque cycle referait un pull
@@ -586,6 +631,13 @@ async function runPull(
 
   try {
     await runInBulkTransaction(db, async () => {
+      // Adoption « remplacer » : la purge est dans la transaction, donc un
+      // fetch réussi ne détruit jamais les données locales avant que les
+      // lignes distantes soient prêtes à être appliquées.
+      if (replaceLocal) {
+        await deleteLocalMirror(db);
+      }
+
       // Application dans l'ordre de fetch (PUSH_ORDER, parents d'abord) :
       // les inserts enfant référencent des parents déjà insérés dans la même
       // transaction. (Les deletes sont exclus du pull — les tombstones

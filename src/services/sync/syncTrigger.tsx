@@ -61,7 +61,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { AppState, AppStateStatus } from 'react-native';
+import { Alert, AppState, AppStateStatus } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 
@@ -104,6 +105,7 @@ export function useSyncRefresh(): SyncRefreshContextValue {
  * d'adoption (dialogue de choix) et l'état « récupération des données ».
  */
 export function useSyncTrigger() {
+  const { t } = useTranslation();
   const { user } = useAuth();
   const userId = user?.id;
   const { isPremium } = usePremiumState();
@@ -417,13 +419,27 @@ export function useSyncTrigger() {
     const onProgress = (received: number) => setRecoveredCount(received);
 
     try {
-      if (choice === 'merge') {
-        await adoptMerge(prompt.userId, { onProgress });
-      } else {
-        await adoptReplace(prompt.userId, { onProgress });
+      const result =
+        choice === 'merge'
+          ? await adoptMerge(prompt.userId, { onProgress })
+          : await adoptReplace(prompt.userId, { onProgress });
+
+      // L'échec ne doit pas être avalé : après un « remplacer », l'utilisateur
+      // croit avoir récupéré ses données. Le refus premium emprunte le toast
+      // dédié (même signal que le refus d'un cycle) ; les autres erreurs sont
+      // explicitées.
+      if (result.premiumRequired) {
+        setPremiumRefusals((count) => count + 1);
+      } else if (result.errors.length > 0) {
+        Alert.alert(t('sync_echouee', { erreur: result.errors.join('\n') }));
       }
     } catch (err) {
       console.warn('[sync] adoption échouée:', err);
+      Alert.alert(
+        t('erreur_inattendue', {
+          erreur: err instanceof Error ? err.message : String(err),
+        }),
+      );
     }
     setRecovering(false);
   };
