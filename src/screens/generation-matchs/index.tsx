@@ -63,22 +63,45 @@ const GenerationMatchs: React.FC<Props> = ({ screenStackName }) => {
   const [adClosed, setAdClosed] = useState(false);
 
   useEffect(() => {
-    initInterstitial();
+    let active = true;
 
-    onAdLoaded(() => {
+    void initInterstitial()
+      .then((started) => {
+        // Premium ou plateforme sans pub : aucune annonce à attendre, on enchaîne
+        // comme si la pub avait été fermée (avant, un faux Error servait de signal).
+        if (active && !started) {
+          setAdLoaded(false);
+          setAdClosed(true);
+        }
+      })
+      .catch((err) => {
+        // Rejet de `createForAdRequest`/`load()` : sans ce catch, `adClosed`
+        // resterait faux et l'écran ne naviguerait plus jamais.
+        console.warn('[AdMob] init', err);
+        if (active) setAdClosed(true);
+      });
+
+    const offLoaded = onAdLoaded(() => {
       setAdLoaded(true);
       setAdClosed(false);
     });
 
-    onAdError((err) => {
+    const offError = onAdError(() => {
       setAdLoaded(false);
       setAdClosed(true);
     });
 
-    onAdClosed(() => {
+    const offClosed = onAdClosed(() => {
       setAdLoaded(false);
       setAdClosed(true);
     });
+
+    return () => {
+      active = false;
+      offLoaded();
+      offError();
+      offClosed();
+    };
   }, []);
 
   useEffect(() => {

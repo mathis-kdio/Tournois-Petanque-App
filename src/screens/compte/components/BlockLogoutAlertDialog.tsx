@@ -13,6 +13,7 @@ import { Heading } from '@/components/ui/heading';
 import { CloseIcon, Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
+import { usePremiumGate } from '@/services/purchases/premiumGate';
 import {
   checkLogout,
   forceLogoutAndPurge,
@@ -36,6 +37,7 @@ const BlockLogoutAlertDialog: React.FC<Props> = ({
 }) => {
   const { t } = useTranslation();
   const { user } = useAuth();
+  const { isPremium } = usePremiumGate();
   const router = useRouter();
 
   const deconnexionForcer = async () => {
@@ -102,9 +104,15 @@ const BlockLogoutAlertDialog: React.FC<Props> = ({
         </AlertDialogBody>
         <AlertDialogFooter>
           <VStack space="sm" style={{ width: '100%' }}>
-            <Button onPress={reessayerSync}>
-              <ButtonText>{t('logout_reessayer_sync')}</ButtonText>
-            </Button>
+            {/* Pas de relance de synchro hors premium : elle serait refusée par
+                le serveur. Aucune mention du premium non plus : la déconnexion
+                reste un droit, l'utilisateur choisit de perdre ses données ou
+                d'annuler. */}
+            {isPremium && (
+              <Button onPress={reessayerSync}>
+                <ButtonText>{t('logout_reessayer_sync')}</ButtonText>
+              </Button>
+            )}
             <Button
               variant="outline"
               action="negative"

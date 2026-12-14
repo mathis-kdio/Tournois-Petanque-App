@@ -188,6 +188,9 @@ describe('syncEngine', () => {
     setupUpsertSuccess();
     setupSelectRemoteAlwaysEmpty();
     mockRun.mockResolvedValue(undefined);
+    // rpc('is_premium') : réponse vide par défaut = statut indéterminé
+    // (le curseur de pull avance comme avant la garde).
+    mockRpc.mockResolvedValue({ data: null, error: null });
   });
 
   describe('push', () => {
@@ -231,6 +234,91 @@ describe('syncEngine', () => {
       expect(result.pushed).toBe(0);
       expect(result.errors).toHaveLength(1);
       expect(result.errors[0]).toContain('Network error');
+    });
+
+    it('arrête tout le push au premier refus premium (42501)', async () => {
+      mockSelectWhereFn.mockImplementation(async function () {
+        const idx = mockSelectWhereFn.mock.calls.length - 1;
+        // Deux tables avec des lignes : sync_state d'abord, puis les deux.
+        if (idx === 1 || idx === 2) return [makeRow({ id: `r${idx}` })];
+        return [];
+      });
+      mockUpsert.mockRejectedValue({ code: '42501' });
+
+      const result = await push({ userId: USER_ID });
+
+      expect(result.pushed).toBe(0);
+      expect(result.errors).toEqual([
+        expect.stringContaining('abonnement Premium requis'),
+      ]);
+      // Une seule table tentée : le refus vaut pour toutes.
+      expect(mockUpsert).toHaveBeenCalledTimes(1);
+    });
+
+    it('traite un vrai refus de policy RLS (42501) comme un refus premium', async () => {
+      mockSelectWhereFn.mockImplementation(async function () {
+        const idx = mockSelectWhereFn.mock.calls.length - 1;
+        if (idx === 1 || idx === 2) return [makeRow({ id: `r${idx}` })];
+        return [];
+      });
+      // Message réel de Postgres sur un refus de policy.
+      mockUpsert.mockRejectedValue({
+        code: '42501',
+        message:
+          'new row violates row-level security policy for table "joueurs"',
+      });
+
+      const result = await push({ userId: USER_ID });
+
+      expect(result.pushed).toBe(0);
+      expect(result.errors).toEqual([
+        expect.stringContaining('abonnement Premium requis'),
+      ]);
+      // Refus définitif : aucune tentative supplémentaire, aucune table suivie.
+      expect(mockUpsert).toHaveBeenCalledTimes(1);
+    });
+
+    it('ne traite pas un GRANT manquant (42501 sans RLS) comme un refus premium', async () => {
+      mockSelectWhereFn.mockImplementation(async function () {
+        const idx = mockSelectWhereFn.mock.calls.length - 1;
+        if (idx === 1) return [makeRow({ id: 'a' })];
+        return [];
+      });
+      // Permission manquante côté table : erreur de configuration serveur,
+      // pas un refus d'abonnement — le message doit remonter tel quel.
+      mockUpsert.mockRejectedValue({
+        code: '42501',
+        message: 'permission denied for table joueurs',
+      });
+
+      const result = await push({ userId: USER_ID, maxRetries: 2 });
+
+      expect(result.pushed).toBe(0);
+      expect(result.errors).toEqual([
+        expect.stringContaining('permission denied for table joueurs'),
+      ]);
+      expect(result.errors[0]).not.toContain('Premium');
+    });
+
+    it('ne traite pas une violation de clé étrangère (23503) comme un refus premium', async () => {
+      mockSelectWhereFn.mockImplementation(async function () {
+        const idx = mockSelectWhereFn.mock.calls.length - 1;
+        if (idx === 1) return [makeRow({ id: 'a' })];
+        return [];
+      });
+      mockUpsert.mockRejectedValue({
+        code: '23503',
+        message: 'insert or update violates foreign key constraint',
+      });
+
+      const result = await push({ userId: USER_ID });
+
+      // 23503 = compte auth.users disparu : arrêt immédiat, message dédié.
+      expect(result.accountDeleted).toBe(true);
+      expect(result.errors).toEqual([
+        expect.stringContaining('compte supprimé côté serveur'),
+      ]);
+      expect(result.errors[0]).not.toContain('Premium');
     });
 
     it("ne marque PAS synced=true si le serveur a ignoré l'écriture (LWW, ligne distante inchangée)", async () => {
@@ -516,7 +604,7 @@ describe('syncEngine', () => {
       expect(mockDb.update).toHaveBeenCalled();
     });
 
-    it("préserve estTournoiActuel (champ local) quand le pull écrase un tournoi synced=true", async () => {
+    it('préserve estTournoiActuel (champ local) quand le pull écrase un tournoi synced=true', async () => {
       // Scénario : tournoi créé localement (estTournoiActuel=true), poussé
       // (synced=true), puis reçu à nouveau au pull. Le mapper distant force
       // estTournoiActuel=false : l'update LWW ne doit PAS l'écrire, sinon le
@@ -566,9 +654,9 @@ describe('syncEngine', () => {
       expect(mockDb.update).toHaveBeenCalledTimes(1);
       const setMock = mockDb.update.mock.results[0].value.set as jest.Mock;
       const setArg = setMock.mock.calls[0][0];
-      // Champ local jamais écrasé par le pull…
+      // Champ local jamais écrasé par le pull...
       expect(setArg).not.toHaveProperty('estTournoiActuel');
-      // …mais le reste de la ligne distante est bien appliqué.
+      // ...mais le reste de la ligne distante est bien appliqué.
       expect(setArg).toMatchObject({
         id: 'tournoi-1',
         name: 'Mon tournoi',
@@ -885,6 +973,34 @@ describe('syncEngine', () => {
       expect(mockDb.insert).toHaveBeenCalledTimes(1);
     });
 
+    it("n'avance pas le curseur si le serveur refuse la lecture (policy premium_required)", async () => {
+      // RLS ne renvoie pas d'erreur sur un SELECT refusé (0 ligne) : sans
+      // garde, le curseur sauterait définitivement la fenêtre.
+      const oldCursor = Date.now() - 40 * 24 * 60 * 60 * 1_000;
+      let callCount = 0;
+      mockSelectWhereFn.mockImplementation(async function () {
+        const idx = callCount++;
+        if (idx === 0) {
+          return [{ userId: USER_ID, lastPulledAt: oldCursor, clockOffset: 0 }];
+        }
+        return [];
+      });
+      setupSelectRemoteAlwaysEmpty();
+      // public.is_premium() renvoie false : le curseur ne doit pas avancer.
+      mockRpc.mockResolvedValue({ data: false, error: null });
+
+      const result = await pull({ userId: USER_ID });
+
+      expect(result.pulled).toBe(0);
+      // Le refus est remonté à l'appelant (l'UI réaligne son état premium).
+      expect(result.premiumRequired).toBe(true);
+      expect(result.errors).toEqual([
+        expect.stringContaining('abonnement Premium requis'),
+      ]);
+      // Aucun upsert de sync_state : le curseur reste inchangé.
+      expect(mockDb.insert).not.toHaveBeenCalled();
+    });
+
     it("n'applique rien et n'avance pas le curseur si le fetch échoue", async () => {
       // Tout ou rien : erreur réseau au fetch → aucune écriture
       // locale, pas de commit de curseur, retentente au prochain cycle.
@@ -1106,6 +1222,55 @@ describe('syncEngine', () => {
 
       const result = await syncCycle({ userId: USER_ID });
 
+      expect(result.errors).toHaveLength(0);
+    });
+  });
+
+  describe('syncCycle (refus premium)', () => {
+    it('remonte premiumRequired quand le push est refusé par la policy RLS', async () => {
+      // Ordre des selects : 1 sync_state (pull), 1 sync_state (push), puis les
+      // 9 tables de l'outbox — la 3e requête est la première table.
+      let call = 0;
+      mockSelectWhereFn.mockImplementation(async () => {
+        call++;
+        if (call === 3) return [makeRow({ id: 'a' })];
+        return [];
+      });
+      mockUpsert.mockRejectedValue({
+        code: '42501',
+        message:
+          'new row violates row-level security policy for table "joueurs"',
+      });
+
+      const result = await syncCycle({ userId: USER_ID });
+
+      expect(result.premiumRequired).toBe(true);
+      expect(result.errors).toEqual([
+        expect.stringContaining('abonnement Premium requis'),
+      ]);
+      expect(result.accountDeleted).toBe(false);
+    });
+
+    it('remonte premiumRequired quand le pull revient vide et que le serveur dit non abonné', async () => {
+      mockSelectWhereFn.mockResolvedValue([]);
+      setupSelectRemoteAlwaysEmpty();
+      mockRpc.mockResolvedValue({ data: false, error: null });
+
+      const result = await syncCycle({ userId: USER_ID });
+
+      expect(result.premiumRequired).toBe(true);
+      expect(result.errors).toEqual([
+        expect.stringContaining('abonnement Premium requis'),
+      ]);
+    });
+
+    it('ne remonte pas premiumRequired quand le cycle se passe bien', async () => {
+      mockSelectWhereFn.mockResolvedValue([]);
+      setupSelectRemoteAlwaysEmpty();
+
+      const result = await syncCycle({ userId: USER_ID });
+
+      expect(result.premiumRequired).toBe(false);
       expect(result.errors).toHaveLength(0);
     });
   });

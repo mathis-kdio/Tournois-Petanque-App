@@ -238,19 +238,51 @@ async function remoteAccountHasData(): Promise<boolean> {
   return results.some(Boolean);
 }
 
-/** Choix « conserver les données locales et fusionner » : cycle complet. */
-export async function adoptMerge(userId: string) {
-  await setAdoptionPending(false);
-  await setLocalDataOwner(userId);
-  return syncCycle({ userId });
+/** Options communes aux deux chemins d'adoption (overlay de récupération). */
+export interface AdoptionOptions {
+  /** Nombre de lignes reçues, mis à jour à chaque page du pull. */
+  onProgress?: (received: number) => void;
 }
 
-/** Choix « remplacer par les données du compte » : purge puis pull complet. */
-export async function adoptReplace(userId: string) {
+/** Choix « conserver les données locales et fusionner » : cycle complet. */
+export async function adoptMerge(
+  userId: string,
+  options: AdoptionOptions = {},
+) {
   await setAdoptionPending(false);
-  await purgeLocalData('login_replace_purge', userId);
   await setLocalDataOwner(userId);
-  return pull({ userId });
+  return syncCycle({ userId, onProgress: options.onProgress });
+}
+
+/**
+ * Choix « remplacer par les données du compte » : pull complet avec purge
+ * locale transactionnelle.
+ *
+ * La purge n'est plus faite avant le pull : elle vit dans la transaction
+ * d'application du moteur (`replaceLocal`). Un refus premium (`premiumRequired`)
+ * ou un échec réseau laisse donc le miroir local intact, au lieu de détruire
+ * les données puis de découvrir que rien ne peut être récupéré.
+ */
+export async function adoptReplace(
+  userId: string,
+  options: AdoptionOptions = {},
+) {
+  await setAdoptionPending(false);
+  await setLocalDataOwner(userId);
+  const result = await pull({
+    userId,
+    replaceLocal: true,
+    onProgress: options.onProgress,
+  });
+  // Journalisé seulement si le remplacement a bien eu lieu.
+  if (result.errors.length === 0 && !result.premiumRequired) {
+    try {
+      await addPurgeLogEntry({ action: 'login_replace_purge', userId });
+    } catch (err) {
+      console.warn('[sync] journal de purge non écrit:', err);
+    }
+  }
+  return result;
 }
 
 // ─── Logout : purge locale conditionnelle ─────────────────────────────
@@ -260,6 +292,24 @@ export interface LogoutCheck {
   canLogout: boolean;
   /** Nombre de lignes non synchronisées. */
   unsyncedCount: number;
+}
+
+/**
+ * L'outbox locale n'est pas vide : l'action demandée détruirait des données
+ * non synchronisées.
+ *
+ * Erreur typée, et non un préfixe de message : l'UI propose la suppression
+ * forcée en la reconnaissant, donc une reformulation du texte ne doit pas
+ * pouvoir casser ce parcours (revue #10).
+ */
+export class OutboxNotEmptyError extends Error {
+  constructor(
+    message: string,
+    readonly unsyncedCount: number,
+  ) {
+    super(message);
+    this.name = 'OutboxNotEmptyError';
+  }
 }
 
 /** Vérifie si le logout est sûr (outbox vide). */
@@ -279,8 +329,9 @@ export async function checkLogout(): Promise<LogoutCheck> {
 export async function logoutAndPurge(userId: string): Promise<void> {
   const unsyncedCount = await countUnsynced();
   if (unsyncedCount > 0) {
-    throw new Error(
+    throw new OutboxNotEmptyError(
       `Logout bloqué : ${unsyncedCount} ligne(s) non synchronisée(s).`,
+      unsyncedCount,
     );
   }
   await purgeLocalData('logout_purge', userId);
@@ -311,13 +362,26 @@ export async function forceLogoutAndPurge(userId: string): Promise<void> {
  * écritures locales non synchronisées seraient purgées localement en même
  * temps que le compte distant, sans avertissement. Lève une erreur si
  * l'outbox n'est pas vide.
+ *
+ * `{ force: true }` ignore cette vérification, sur confirmation explicite de
+ * l'utilisateur — même logique que forceLogoutAndPurge. La synchro étant
+ * réservée aux abonnés, un compte non Premium avec des données locales ne peut
+ * jamais vider son outbox : sans cette échappatoire, la suppression du compte
+ * (droit à l'effacement) deviendrait impossible. Les lignes non synchronisées
+ * sont alors définitivement perdues, c'est le choix assumé.
  */
-export async function deleteAccountAndPurge(userId: string): Promise<void> {
-  const unsyncedCount = await countUnsynced();
-  if (unsyncedCount > 0) {
-    throw new Error(
-      `Suppression bloquée : ${unsyncedCount} ligne(s) non synchronisée(s).`,
-    );
+export async function deleteAccountAndPurge(
+  userId: string,
+  opts?: { force?: boolean },
+): Promise<void> {
+  if (!opts?.force) {
+    const unsyncedCount = await countUnsynced();
+    if (unsyncedCount > 0) {
+      throw new OutboxNotEmptyError(
+        `Suppression bloquée : ${unsyncedCount} ligne(s) non synchronisée(s).`,
+        unsyncedCount,
+      );
+    }
   }
   const { error } = await supabaseClient.rpc('delete_own_account');
   if (error) throw error;

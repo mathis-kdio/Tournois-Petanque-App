@@ -5,7 +5,7 @@
  * `_layout.tsx` après `DatabaseInitializer` — la base doit être prête) :
  *  - Ouverture de l'app / login → adoption puis cycle complet
  *    pull() + push() ; au login sur un nouvel appareil ou un changement de
- *    compte, écran « Récupération de vos données… » pendant le premier pull ;
+ *    compte, écran « Récupération de vos données... » pendant le premier pull ;
  *  - Chaque écriture (repositories → stampForSync → writeBus) → push()
  *    debouncé (2 s), uniquement si en ligne ;
  *  - Retour du réseau (NetInfo) → cycle complet ;
@@ -24,16 +24,17 @@
 
 import { useAuth } from '@/components/supabase/SessionProvider';
 import { onSyncWrite } from '@/db/sync/writeBus';
+import { canRunSync } from '@/services/purchases/premiumGate';
+import {
+  applyServerPremium,
+  refreshPremium,
+  usePremiumState,
+} from '@/services/purchases/premiumStore';
 import { AccountDeletedDialog } from '@/services/sync/components/AccountDeletedDialog';
 import { AdoptionDialog } from '@/services/sync/components/AdoptionDialog';
 import { RecoveringOverlay } from '@/services/sync/components/RecoveringOverlay';
+import { ServerPremiumRefusedToast } from '@/services/sync/components/ServerPremiumRefusedToast';
 import type { AdoptionPrompt } from '@/services/sync/components/types';
-import {
-  isSyncRunning,
-  push,
-  syncCycle,
-  updateClockOffset,
-} from '@/services/sync/syncEngine';
 import {
   adoptMerge,
   adoptReplace,
@@ -41,18 +42,26 @@ import {
   prepareLoginSync,
   type LoginSyncPlan,
 } from '@/services/sync/syncAccount';
+import {
+  isServerPremiumActive,
+  isSyncRunning,
+  push,
+  syncCycle,
+  updateClockOffset,
+} from '@/services/sync/syncEngine';
+import { SyncRefreshContext } from '@/services/sync/syncRefresh';
 import NetInfo from '@react-native-community/netinfo';
 
 import {
-  createContext,
-  use,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
-import { AppState, AppStateStatus } from 'react-native';
+import { Alert, AppState, AppStateStatus } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 
@@ -62,30 +71,8 @@ const PUSH_RETRY_MS = 1_000; // retry si un cycle tourne au moment du push
 const PUSH_RETRY_MAX = 10;
 
 // ─── Contexte pull-to-refresh ────────────────────────────────────────────────
-
-export interface SyncRefreshContextValue {
-  /** Lance un cycle complet (pull + push) à la demande de l'utilisateur. */
-  refresh: () => Promise<void>;
-  /** Un cycle de synchro est en cours (automatique ou manuel). */
-  isSyncing: boolean;
-}
-
-const SyncRefreshContext = createContext<SyncRefreshContextValue | null>(null);
-
-/**
- * Accès au pull-to-refresh manuel depuis les écrans de liste.
- * Hors provider (tests), retourne des no-op.
- */
-export function useSyncRefresh(): SyncRefreshContextValue {
-  return (
-    use(SyncRefreshContext) ?? {
-      refresh: async () => {
-        /**/
-      },
-      isSyncing: false,
-    }
-  );
-}
+// Le contexte vit dans `syncRefresh` : les écrans de liste n'ont pas à importer
+// le module de déclenchement (dialogues, réseau, cycle de vie).
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
@@ -95,8 +82,10 @@ export function useSyncRefresh(): SyncRefreshContextValue {
  * d'adoption (dialogue de choix) et l'état « récupération des données ».
  */
 export function useSyncTrigger() {
+  const { t } = useTranslation();
   const { user } = useAuth();
   const userId = user?.id;
+  const { isPremium } = usePremiumState();
 
   const lastSyncRef = useRef<number>(0);
   const isOnlineRef = useRef<boolean>(true);
@@ -104,6 +93,20 @@ export function useSyncTrigger() {
     /* */
   });
   const adoptionPromptRef = useRef<AdoptionPrompt | null>(null);
+  /**
+   * Plan de login déjà calculé, par compte : prepareLoginSync n'est pas
+   * idempotent (le premier passage consomme l'état « nouvel appareil »), donc
+   * il ne doit être exécuté qu'une fois par userId.
+   */
+  const loginPlanRef = useRef<{ userId: string; plan: LoginSyncPlan } | null>(
+    null,
+  );
+  /**
+   * Ref miroir de `isRecovering` : `onProgress` est appelé à chaque page de
+   * pull (plusieurs fois par seconde sur un premier pull volumineux) et ne
+   * doit provoquer un rendu que pendant l'overlay de récupération.
+   */
+  const recoveringRef = useRef(false);
 
   const [adoptionPrompt, setAdoptionPrompt] = useState<AdoptionPrompt | null>(
     null,
@@ -112,49 +115,119 @@ export function useSyncTrigger() {
   const [recoveredCount, setRecoveredCount] = useState(0);
   const [accountDeleted, setAccountDeleted] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  /**
+   * Compteur de refus serveur avec désaccord d'état : chaque incrément déclenche
+   * un toast explicatif (voir `ServerPremiumRefusedToast`).
+   */
+  const [premiumRefusals, setPremiumRefusals] = useState(0);
 
+  /**
+   * Met à jour `isRecovering` et son ref miroir d'un seul geste : l'état pilote
+   * l'affichage de l'overlay, le ref filtre la progression. Passer par une
+   * fonction (et non par un effet de synchronisation) garantit que le ref est
+   * déjà à jour quand le cycle démarre juste après.
+   */
+  const setRecovering = useCallback((value: boolean) => {
+    recoveringRef.current = value;
+    setIsRecovering(value);
+  }, []);
+
+  /**
+   * Cycle complet. `trigger: 'auto'` (défaut) exige en plus le réglage
+   * « synchro auto » ; `'manual'` (action explicite de l'utilisateur) n'exige
+   * que le premium.
+   */
   const runCycle = useCallback(
-    async (reason: string) => {
+    async (reason: string, trigger: 'auto' | 'manual' = 'auto') => {
       if (!userId) return;
-      // Adoption en attente de choix → suspendre les cycles automatiques
-      // (le choix de l'utilisateur déclenchera la synchro adaptée).
-      if (adoptionPromptRef.current) return;
+      // Trois appelants sur quatre n'attendent pas cette promesse (AppState,
+      // NetInfo, bouton de rafraîchissement) : sans ce try/catch, un rejet de
+      // `syncCycle` finissait en « Unhandled promise rejection ».
+      let syncing = false;
+      try {
+        // Règle unique (premium + réglage pour l'automatique), portée par
+        // `premiumGate`.
+        const allowed = await canRunSync(trigger);
+        if (!allowed) return;
+        // Adoption en attente de choix → suspendre les cycles automatiques
+        // (le choix de l'utilisateur déclenchera la synchro adaptée).
+        if (adoptionPromptRef.current) return;
 
-      console.log(`[sync] cycle triggered: ${reason}`);
-      setIsSyncing(true);
-      setRecoveredCount(0);
-      await syncCycle({
-        userId,
-        onProgress: (n) => setRecoveredCount(n),
-      })
-        .then(async (result) => {
-          if (result.accountDeleted) {
-            // Le compte a été supprimé depuis un autre appareil : les données
-            // locales ne pourront jamais être synchronisées. Purge forcée et
-            // dialogue explicatif (une seule fois).
-            setAccountDeleted(true);
-            try {
-              await forceLogoutAndPurge(userId);
-            } catch (err) {
-              console.warn(
-                '[sync] purge après suppression distante du compte:',
-                err,
-              );
-            }
-            return;
+        console.log(`[sync] cycle triggered: ${reason}`);
+        setIsSyncing(true);
+        syncing = true;
+        setRecoveredCount(0);
+        const result = await syncCycle({
+          userId,
+          // La progression n'alimente l'overlay que pendant la récupération :
+          // hors overlay, personne ne l'affiche et chaque page de pull
+          // provoquerait un rendu inutile des écrans sous le provider.
+          onProgress: (n) => {
+            if (recoveringRef.current) setRecoveredCount(n);
+          },
+        });
+
+        if (result.accountDeleted) {
+          // Le compte a été supprimé depuis un autre appareil : les données
+          // locales ne pourront jamais être synchronisées. Purge forcée et
+          // dialogue explicatif (une seule fois).
+          setAccountDeleted(true);
+          try {
+            await forceLogoutAndPurge(userId);
+          } catch (err) {
+            console.warn(
+              '[sync] purge après suppression distante du compte:',
+              err,
+            );
           }
+          return;
+        }
 
-          if (result.errors.length > 0) {
-            // Cycle partiel : on ne marque pas le sync comme à jour, pour que le
-            // prochain AppState → active (ou retour réseau) relance un cycle
-            // complet au lieu d'attendre le seuil de 5 min.
-            console.warn(`[sync] errors:`, result.errors);
+        if (result.premiumRequired) {
+          // Le serveur a refusé le cycle faute d'abonnement (policy RLS sur le
+          // push, ou pull vide avec is_premium() = false). L'état local peut
+          // encore afficher Premium — achat expiré depuis un autre appareil,
+          // webhook RevenueCat en retard, achat sandbox — et l'écart serait
+          // durable et invisible : on interroge `is_premium()`, seule autorité
+          // de la RLS, et on aligne l'UI dessus.
+          //
+          // `undefined` (RPC absente, hors ligne) : on ne conclut pas, l'état
+          // local reste inchangé. lastSyncRef reste inchangé : le cycle a des
+          // erreurs, il sera rejoué au prochain déclencheur.
+          const serverPremium = await isServerPremiumActive();
+          if (serverPremium === false) {
+            applyServerPremium(false);
+            setPremiumRefusals((count) => count + 1);
+            console.warn(
+              '[sync] abonnement Premium refusé par le serveur : état local aligné',
+            );
           } else {
-            lastSyncRef.current = Date.now();
-            await updateClockOffset(userId);
+            console.warn(
+              '[sync] abonnement Premium refusé sans désaccord serveur :',
+              serverPremium,
+            );
           }
-        })
-        .finally(() => setIsSyncing(false));
+        }
+
+        if (result.errors.length > 0) {
+          // Cycle partiel : on ne marque pas le sync comme à jour, pour que le
+          // prochain AppState → active (ou retour réseau) relance un cycle
+          // complet au lieu d'attendre le seuil de 5 min.
+          console.warn(`[sync] errors:`, result.errors);
+        } else {
+          lastSyncRef.current = Date.now();
+          await updateClockOffset(userId);
+        }
+      } catch (err) {
+        // Cycle interrompu : ne pas dater la synchro, le prochain déclencheur
+        // (AppState, retour réseau, bouton) doit réessayer tout de suite.
+        lastSyncRef.current = 0;
+        console.warn(`[sync] cycle en échec (${reason}):`, err);
+      } finally {
+        if (syncing) {
+          setIsSyncing(false);
+        }
+      }
     },
     [userId],
   );
@@ -162,6 +235,8 @@ export function useSyncTrigger() {
   const runPush = useCallback(
     async (reason: string) => {
       if (!userId) return;
+      // Push automatique = synchro automatique : même règle que le cycle.
+      if (!(await canRunSync('auto'))) return;
 
       console.log(`[sync] push triggered: ${reason}`);
       const result = await push({ userId });
@@ -172,6 +247,33 @@ export function useSyncTrigger() {
     },
     [userId],
   );
+
+  // ─── 0. Réinitialisation à chaque changement de compte ─────────────────────
+  // Ces états décrivent une session utilisateur : ils ne doivent pas survivre
+  // à un changement de compte. Un prompt d'adoption armé avant un logout
+  // bloquerait sinon silencieusement tous les cycles du compte suivant
+  // (`if (adoptionPromptRef.current) return`), et AccountDeletedDialog
+  // — dont la fermeture est un no-op — resterait ouvert après le signOut.
+  //
+  // react-hooks/set-state-in-effect vise les cascades de rendus d'un effet de
+  // synchronisation : ici la réinitialisation n'a lieu qu'au changement
+  // d'identité (une fois par compte), et l'alternative préconisée par React
+  // (un composant keyé par userId, donc remonté) sortirait du périmètre.
+  useEffect(() => {
+    adoptionPromptRef.current = null;
+    // Le plan de login mémorisé ne survit pas à un changement de compte. La
+    // remise à zéro vit ici, et non dans la cleanup de l'effet de login : cet
+    // effet-là est aussi rejoué à chaque transition de `isPremium`, et la
+    // cleanup effacerait alors le plan que la mémoïsation doit justement
+    // réutiliser (P6).
+    loginPlanRef.current = null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setAdoptionPrompt(null);
+    setAccountDeleted(false);
+    setRecovering(false);
+    setRecoveredCount(0);
+    lastSyncRef.current = 0;
+  }, [userId, setRecovering]);
 
   // ─── 1. Ouverture de l'app / login : adoption puis cycle ────────────────────
   // Le timer de debounce vit dans la portée de l'effet : la cleanup ferme
@@ -188,14 +290,33 @@ export function useSyncTrigger() {
       try {
         // Adoption AVANT tout cycle : purge des lignes syncées du compte
         // précédent, éventuel choix « fusionner / remplacer ».
-        plan = await prepareLoginSync(userId);
+        //
+        // Volontairement hors du gate premium : sans elle, un appareil partagé
+        // garde les données du compte d'avant pour un utilisateur non abonné.
+        //
+        // Mémoïsé par compte : l'effet est rejoué à chaque transition de
+        // isPremium, or prepareLoginSync n'est pas idempotent — le premier
+        // passage consomme l'état « nouvel appareil » (purge + propriétaire
+        // enregistré), le second verrait isNewLogin === false et l'overlay
+        // « Récupération de vos données » ne s'afficherait jamais. Au
+        // démarrage, isPremium vaut false avant le chargement du statut.
+        if (loginPlanRef.current?.userId !== userId) {
+          loginPlanRef.current = {
+            userId,
+            plan: await prepareLoginSync(userId),
+          };
+        }
+        plan = loginPlanRef.current.plan;
       } catch (err) {
         console.warn('[sync] sync de login échouée:', err);
       }
 
       if (cancelled) return;
-      if (plan === null) {
-        setIsRecovering(false);
+
+      // Les cycles, eux, restent réservés au premium : l'adoption est faite et
+      // la RLS refuserait de toute façon la lecture.
+      if (!isPremium || plan === null) {
+        setRecovering(false);
         return;
       }
 
@@ -207,7 +328,7 @@ export function useSyncTrigger() {
         // Login sur un nouvel appareil / changement de compte avec données
         // distantes → premier pull potentiellement long : écran dédié.
         if (plan.isNewLogin && plan.remoteHasData) {
-          setIsRecovering(true);
+          setRecovering(true);
         }
 
         try {
@@ -216,7 +337,7 @@ export function useSyncTrigger() {
           console.warn('[sync] sync de login échouée:', err);
         }
       }
-      if (!cancelled) setIsRecovering(false);
+      if (!cancelled) setRecovering(false);
     })();
 
     triggerPushRef.current = () => {
@@ -255,7 +376,7 @@ export function useSyncTrigger() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [userId, runCycle, runPush]);
+  }, [userId, isPremium, runCycle, runPush, setRecovering]);
 
   const triggerPush = useCallback(() => triggerPushRef.current(), []);
 
@@ -266,18 +387,38 @@ export function useSyncTrigger() {
 
     adoptionPromptRef.current = null;
     setAdoptionPrompt(null);
-    setIsRecovering(true);
+    setRecoveredCount(0);
+    setRecovering(true);
+
+    // Le compteur de l'overlay est alimenté par le pull d'adoption, comme par
+    // le cycle normal : sans cela il restait à 0 pendant la récupération la
+    // plus longue de l'application, juste après une purge.
+    const onProgress = (received: number) => setRecoveredCount(received);
 
     try {
-      if (choice === 'merge') {
-        await adoptMerge(prompt.userId);
-      } else {
-        await adoptReplace(prompt.userId);
+      const result =
+        choice === 'merge'
+          ? await adoptMerge(prompt.userId, { onProgress })
+          : await adoptReplace(prompt.userId, { onProgress });
+
+      // L'échec ne doit pas être avalé : après un « remplacer », l'utilisateur
+      // croit avoir récupéré ses données. Le refus premium emprunte le toast
+      // dédié (même signal que le refus d'un cycle) ; les autres erreurs sont
+      // explicitées.
+      if (result.premiumRequired) {
+        setPremiumRefusals((count) => count + 1);
+      } else if (result.errors.length > 0) {
+        Alert.alert(t('sync_echouee', { erreur: result.errors.join('\n') }));
       }
     } catch (err) {
       console.warn('[sync] adoption échouée:', err);
+      Alert.alert(
+        t('erreur_inattendue', {
+          erreur: err instanceof Error ? err.message : String(err),
+        }),
+      );
     }
-    setIsRecovering(false);
+    setRecovering(false);
   };
 
   // ─── 2. Écriture locale (repositories → stampForSync → writeBus) ──────────
@@ -305,7 +446,7 @@ export function useSyncTrigger() {
       isOnlineRef.current = online;
 
       if (online && !wasOnline) {
-        runCycle('network_restored');
+        void refreshPremium().then(() => runCycle('network_restored'));
       }
     });
 
@@ -335,7 +476,10 @@ export function useSyncTrigger() {
   }, [userId, runCycle]);
 
   /** Pull-to-refresh manuel : cycle complet à la demande d'un écran de liste. */
-  const refresh = () => runCycle('manual_refresh');
+  const refresh = useCallback(
+    () => runCycle('manual_refresh', 'manual'),
+    [runCycle],
+  );
 
   return {
     triggerPush,
@@ -346,6 +490,7 @@ export function useSyncTrigger() {
     isRecovering,
     recoveredCount,
     accountDeleted,
+    premiumRefusals,
   };
 }
 
@@ -371,20 +516,26 @@ export function SyncTrigger({ children }: { children?: ReactNode }) {
     isRecovering,
     recoveredCount,
     accountDeleted,
+    premiumRefusals,
   } = useSyncTrigger();
 
+  // Valeur stable tant que rien ne change : sans mémoïsation, chaque rendu de
+  // SyncTrigger (progression du pull, ouverture d'un dialogue) re-rendrait tous
+  // les écrans consommateurs du contexte.
+  const contextValue = useMemo(
+    () => ({ refresh, isSyncing }),
+    [refresh, isSyncing],
+  );
+
   return (
-    // value inline volontaire : SyncTrigger ne re-render que sur ses propres
-    // setState de synchro (isSyncing, adoption…), impact négligeable ; un
-    // useMemo serait de toute façon mémoïsé par React Compiler (faux positif).
-    // eslint-disable-next-line react-doctor/jsx-no-constructed-context-values
-    <SyncRefreshContext.Provider value={{ refresh, isSyncing }}>
+    <SyncRefreshContext.Provider value={contextValue}>
       <RecoveringOverlay
         isRecovering={isRecovering}
         recoveredCount={recoveredCount}
       />
       <AccountDeletedDialog isOpen={accountDeleted} />
       <AdoptionDialog prompt={adoptionPrompt} onConfirm={confirmAdoption} />
+      <ServerPremiumRefusedToast count={premiumRefusals} />
       {children}
     </SyncRefreshContext.Provider>
   );

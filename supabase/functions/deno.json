@@ -1,0 +1,23 @@
+// Configuration Deno des Edge Functions (JSONC : les commentaires sont permis).
+//
+// Ce fichier sert au LSP Deno (types de `Deno.*`, autocomplétion) et à
+// `deno check` / `deno lint` / `deno test`, exposés par les scripts npm
+// `ts:check:functions` et `test:functions` puis exécutés en CI. `tsc`, lui, ne
+// peut rien vérifier ici : `index.ts` importe `https://esm.sh/@supabase/...`,
+// une URL que le résolveur TypeScript ne sait pas charger, et les globales
+// `Deno` n'existent pas dans ses libs.
+{
+  "compilerOptions": {
+    "strict": true,
+    "lib": ["deno.ns", "esnext", "dom"]
+  },
+  // `no-import-prefix` interdit les imports https:// inline. Celui de
+  // `index.ts` est volontaire et épinglé : Supabase déploie ce fichier tel
+  // quel, un import par specifier nu demanderait une étape d'installation que
+  // le runtime Edge n'exécute pas.
+  "lint": {
+    "rules": {
+      "exclude": ["no-import-prefix"]
+    }
+  }
+}

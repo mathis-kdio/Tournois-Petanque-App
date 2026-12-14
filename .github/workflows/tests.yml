@@ -62,3 +62,26 @@ jobs:
         with:
           header: coverage-report
           message: ${{ steps.coverage.outputs.report }}
+
+  functions:
+    name: Check Edge Functions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Type-check
+        run: deno check --config supabase/functions/deno.json supabase/functions/revenuecat-webhook/index.ts
+
+      - name: Lint
+        run: deno lint --config supabase/functions/deno.json supabase/functions/revenuecat-webhook
+
+      - name: Test transport
+        run: deno test --config supabase/functions/deno.json supabase/functions/revenuecat-webhook/handler_test.ts

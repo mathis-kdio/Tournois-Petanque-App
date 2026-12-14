@@ -15,6 +15,7 @@
     "build-desktop-debug": "npx tauri build -d",
     "build:plugins": "tsc -p tsconfig.plugins.json",
     "ts:check": "tsc",
+    "ts:check:functions": "deno check --config supabase/functions/deno.json supabase/functions/revenuecat-webhook/index.ts",
     "lint": "eslint .",
     "prebuild": "npm run build:plugins",
     "test": "jest --runInBand",
@@ -27,7 +28,8 @@
     "e2e:headed": "playwright test --headed",
     "e2e:debug": "playwright test --debug",
     "e2e:report": "playwright show-report",
-    "e2e:install": "playwright install chromium"
+    "e2e:install": "playwright install chromium",
+    "test:functions": "deno test --config supabase/functions/deno.json supabase/functions/revenuecat-webhook/handler_test.ts"
   },
   "dependencies": {
     "@expo/html-elements": "^0.12.5",
@@ -77,6 +79,8 @@
     "react-native-gesture-handler": "~3.3.0",
     "react-native-google-mobile-ads": "^17.4.0",
     "react-native-pager-view": "9.0.7",
+    "react-native-purchases": "^11.0.2",
+    "react-native-purchases-ui": "^11.0.2",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.30.1",

@@ -15,8 +15,27 @@ jest.mock('@/components/ui/toast', () => ({
   ToastTitle: ({ children }: any) => children,
 }));
 
-jest.mock('@/services/sync/syncTrigger', () => ({
+jest.mock('@/services/sync/syncRefresh', () => ({
   useSyncRefresh: () => ({ refresh: mockRefresh, isSyncing: false }),
+}));
+
+let mockIsPremium = true;
+let mockIsLoading = false;
+
+jest.mock('@/services/purchases/premiumStore', () => ({
+  usePremiumState: () => ({
+    isPremium: mockIsPremium,
+    isLoading: mockIsLoading,
+  }),
+}));
+
+// `useManualRefresh` passe par la règle centralisée : la mocker évite de
+// charger `autoSyncSetting` (AsyncStorage natif) dans ce test d'UI.
+jest.mock('@/services/purchases/premiumGate', () => ({
+  usePremiumGate: () => ({
+    state: mockIsPremium ? 'granted' : 'denied',
+    guard: () => mockIsPremium,
+  }),
 }));
 
 jest.mock('@react-native-community/netinfo', () => ({
@@ -34,6 +53,8 @@ describe('useSyncRefreshProps', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockRefresh.mockResolvedValue(undefined);
+    mockIsPremium = true;
+    mockIsLoading = false;
     Platform.OS = 'android';
   });
 
@@ -51,6 +72,23 @@ describe('useSyncRefreshProps', () => {
     const { result } = await renderHook(() => useSyncRefreshProps());
 
     expect(result.current).toEqual({});
+  });
+
+  it('hors premium : affiche le toast premium et ne lance aucun cycle', async () => {
+    mockIsPremium = false;
+    mockNetInfoFetch.mockResolvedValue({
+      isConnected: true,
+      isInternetReachable: true,
+    });
+
+    const { result } = await renderHook(() => useSyncRefreshProps());
+    await act(async () => {
+      await result.current.onRefresh?.();
+    });
+
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(mockToastShow).toHaveBeenCalledTimes(1);
+    expect(mockToastShow.mock.calls[0][0].placement).toBe('top');
   });
 
   it('hors ligne : affiche le toast et ne lance aucun cycle', async () => {

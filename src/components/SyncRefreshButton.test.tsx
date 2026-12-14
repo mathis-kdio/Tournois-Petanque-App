@@ -1,17 +1,25 @@
 import { fireEvent, render } from '@testing-library/react-native';
 import { Platform } from 'react-native';
-
 import SyncRefreshButton from './SyncRefreshButton';
 
 const mockOnRefresh = jest.fn();
+const mockGuard = jest.fn();
+
 const mockIcon = { name: '' };
 let mockRefreshing = false;
+let mockIsPremium = true;
 
 jest.mock('@/hooks/useManualRefresh', () => ({
   useManualRefresh: () => ({
     refreshing: mockRefreshing,
     onRefresh: mockOnRefresh,
   }),
+}));
+
+// La redirection paywall de la garde est testée dans premiumGate.test.tsx :
+// ici seul compte le fait que l'action est refusée ou non.
+jest.mock('@/services/purchases/premiumGate', () => ({
+  usePremiumGate: () => ({ isPremium: mockIsPremium, guard: mockGuard }),
 }));
 
 jest.mock('react-i18next', () => ({
@@ -32,7 +40,9 @@ describe('SyncRefreshButton', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockRefreshing = false;
+    mockIsPremium = true;
     mockIcon.name = '';
+    mockGuard.mockImplementation(() => mockIsPremium);
     (Platform as any).OS = 'web';
   });
 
@@ -40,12 +50,21 @@ describe('SyncRefreshButton', () => {
     (Platform as any).OS = originalOS;
   });
 
-  it('sur web : rend le bouton refresh et appelle onRefresh au press', async () => {
+  it('sur web, premium : rend le bouton refresh et appelle onRefresh au press', async () => {
     const { getByLabelText } = await render(<SyncRefreshButton />);
 
     expect(mockIcon.name).toBe('refresh');
     fireEvent.press(getByLabelText('rafraichir_donnees'));
     expect(mockOnRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('sur web, hors premium : la garde bloque le rafraîchissement', async () => {
+    mockIsPremium = false;
+    const { getByLabelText } = await render(<SyncRefreshButton />);
+
+    fireEvent.press(getByLabelText('rafraichir_donnees'));
+    expect(mockGuard).toHaveBeenCalled();
+    expect(mockOnRefresh).not.toHaveBeenCalled();
   });
 
   it('sur web : affiche le spinner pendant un cycle', async () => {

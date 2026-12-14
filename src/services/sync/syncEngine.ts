@@ -15,7 +15,13 @@
  * avec une base sqlite in-memory et un mock de supabase-js.
  */
 
-import { joueursSuggestion, syncState } from '@/db/schema';
+import {
+  joueursPreparationTournois,
+  joueursSuggestion,
+  preparationTournoi,
+  syncState,
+  terrainsPreparationTournois,
+} from '@/db/schema';
 import { getDrizzleDb } from '@/db/useDatabaseMigrations';
 import { supabaseClient } from '@/utils/supabase';
 import {
@@ -40,6 +46,13 @@ export interface SyncResult {
    * pourront jamais être synchronisées.
    */
   accountDeleted?: boolean;
+  /**
+   * Vrai si le serveur a refusé le cycle faute d'abonnement Premium : push
+   * refusé par la policy RLS, ou pull revenu vide alors que `is_premium()`
+   * répond false (un SELECT refusé par RLS ne produit pas d'erreur). Permet à
+   * l'UI de réaligner son état premium sur celui du serveur.
+   */
+  premiumRequired?: boolean;
 }
 
 export interface SyncEngineOptions {
@@ -51,6 +64,13 @@ export interface SyncEngineOptions {
   maxRetries?: number;
   /** Progression du pull : appelé après chaque page téléchargée (lignes reçues au total). */
   onProgress?: (received: number) => void;
+  /**
+   * Vrai pour un pull d'adoption « remplacer » : les données locales sont
+   * purgées **dans la transaction d'application**, après un fetch réussi.
+   * Un refus premium ou une erreur réseau laisse donc le miroir local intact,
+   * là où une purge préalable détruisait tout avant de découvrir le refus.
+   */
+  replaceLocal?: boolean;
 }
 
 /** Connexion Drizzle ou transaction ouverte (pull). */
@@ -182,20 +202,84 @@ const PULL_CURSOR_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1_000;
  * Verrouillé par le même mutex que syncCycle : retourne immédiatement si une
  * opération de sync est déjà en cours.
  */
-export async function push(
-  options: SyncEngineOptions,
-): Promise<{ pushed: number; errors: string[]; accountDeleted: boolean }> {
+export async function push(options: SyncEngineOptions): Promise<{
+  pushed: number;
+  errors: string[];
+  accountDeleted: boolean;
+  premiumRequired: boolean;
+}> {
   if (!acquireLock()) {
     return {
       pushed: 0,
       errors: ['Sync already running'],
       accountDeleted: false,
+      premiumRequired: false,
     };
   }
   try {
     return await runPush(options);
   } finally {
     isSyncing = false;
+  }
+}
+
+/** Code SQLSTATE d'une erreur PostgREST (`undefined` si ce n'en est pas une). */
+function pgErrorCode(err: unknown): string | undefined {
+  return typeof err === 'object' && err !== null
+    ? (err as { code?: string }).code
+    : undefined;
+}
+
+/**
+ * Vrai si l'erreur Postgres est une violation de clé étrangère sur user_id
+ * (code 23503) : le compte auth.users n'existe plus — supprimé depuis un
+ * autre appareil. Les lignes locales ne pourront jamais être pushées.
+ */
+function isAccountDeletedError(err: unknown): boolean {
+  return pgErrorCode(err) === '23503';
+}
+
+/**
+ * Refus de la policy RLS `premium_required` (code 42501) : inutile de réessayer
+ * avec backoff, le refus est définitif.
+ *
+ * 42501 est le code générique `insufficient_privilege` : il couvre aussi un
+ * GRANT manquant (erreur de configuration, corrigeable côté serveur), qui ne
+ * doit surtout pas être présenté comme « abonnement requis ». RLS ne nomme pas
+ * la policy, mais Postgres distingue les deux messages : un refus de policy
+ * contient « row-level security », un GRANT manquant « permission denied ».
+ * Sans message (erreur construite à la main, test), on garde le comportement
+ * historique (refus premium).
+ */
+function isPremiumRequiredError(err: unknown): boolean {
+  if (pgErrorCode(err) !== '42501') return false;
+  const message = (err as { message?: string }).message ?? '';
+  return message === '' ? true : /row-level security/i.test(message);
+}
+
+/**
+ * Statut premium côté serveur — même définition que la RLS (`public.is_premium`,
+ * 0005, grâce de 3 jours incluse), donc une seule règle à maintenir.
+ *
+ * RLS ne renvoie pas d'erreur sur un SELECT refusé : la requête réussit avec
+ * 0 ligne, indiscernable d'un compte vide. D'où ce check explicite avant de
+ * faire avancer le curseur de pull.
+ *
+ * `undefined` = indéterminé (réseau, migration 0005 non appliquée) :
+ * l'appelant garde le comportement d'avant.
+ */
+/**
+ * Statut premium lu sur le serveur (RPC `is_premium`, seule autorité de la RLS).
+ * `undefined` = indéterminé (RPC absente, hors ligne, réponse inattendue).
+ */
+export async function isServerPremiumActive(): Promise<boolean | undefined> {
+  try {
+    const { data, error } = await supabaseClient.rpc('is_premium');
+    // RPC absente (0005 non appliquée) ou réponse vide : indéterminé.
+    if (error || typeof data !== 'boolean') return undefined;
+    return data;
+  } catch {
+    return undefined;
   }
 }
 
@@ -212,27 +296,18 @@ export async function push(
  *     restera synced = false et sera repoussée) ;
  *  5. échec → retry avec backoff exponentiel (max maxRetries tentatives).
  */
-/**
- * Vrai si l'erreur Postgres est une violation de clé étrangère sur user_id
- * (code 23503) : le compte auth.users n'existe plus — supprimé depuis un
- * autre appareil. Les lignes locales ne pourront jamais être pushées.
- */
-function isAccountDeletedError(err: unknown): boolean {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    (err as { code?: unknown }).code === '23503'
-  );
-}
-
-async function runPush(
-  options: SyncEngineOptions,
-): Promise<{ pushed: number; errors: string[]; accountDeleted: boolean }> {
+async function runPush(options: SyncEngineOptions): Promise<{
+  pushed: number;
+  errors: string[];
+  accountDeleted: boolean;
+  premiumRequired: boolean;
+}> {
   const { userId, batchSize = 200, maxRetries = 5 } = options;
   const db = getDrizzleDb();
   let pushed = 0;
   const errors: string[] = [];
   let accountDeleted = false;
+  let premiumRequired = false;
 
   // clockOffset (serverNow - localNow) : pour comparer un timestamp serveur à
   // un updatedAt local, on ramène le local en base serveur (local + offset).
@@ -328,6 +403,15 @@ async function runPush(
             errors.push(`Push ${tableName}: compte supprimé côté serveur`);
             break;
           }
+          if (isPremiumRequiredError(err)) {
+            // Refus définitif et identique pour toutes les tables : arrêter
+            // tout le push, pas seulement les tentatives de cette table.
+            premiumRequired = true;
+            errors.push(
+              `Push ${tableName}: abonnement Premium requis pour synchroniser`,
+            );
+            break;
+          }
           if (attempt < maxRetries - 1) {
             await sleep(backoffDelay(attempt));
           } else {
@@ -335,7 +419,7 @@ async function runPush(
           }
         }
       }
-      if (accountDeleted) break;
+      if (accountDeleted || premiumRequired) break;
 
       if (pushedIds.length > 0) {
         // Marquer synced uniquement si la ligne n'a pas été réécrite par
@@ -358,9 +442,12 @@ async function runPush(
         pushed += pushedIds.length;
       }
     }
+    // Refus global (compte supprimé, abonnement requis) : inutile d'ouvrir les
+    // tables suivantes, elles échoueraient à l'identique.
+    if (accountDeleted || premiumRequired) break;
   }
 
-  return { pushed, errors, accountDeleted };
+  return { pushed, errors, accountDeleted, premiumRequired };
 }
 
 // ─── Pull ────────────────────────────────────────────────────────────────────
@@ -388,7 +475,7 @@ async function runPush(
  */
 export async function pull(
   options: SyncEngineOptions,
-): Promise<{ pulled: number; errors: string[] }> {
+): Promise<{ pulled: number; errors: string[]; premiumRequired?: boolean }> {
   if (!acquireLock()) {
     return { pulled: 0, errors: ['Sync already running'] };
   }
@@ -400,13 +487,34 @@ export async function pull(
 }
 
 /**
+ * Vide le miroir local : tables synchronisées, tables transitoires et curseur.
+ *
+ * À exécuter **dans** la transaction du pull d'adoption « remplacer » : la
+ * purge n'est visible qu'une fois les lignes distantes appliquées, et toute
+ * erreur annule l'ensemble.
+ */
+async function deleteLocalMirror(db: DbOrTx): Promise<void> {
+  for (const name of PULL_ORDER) {
+    // Séquentiel volontaire : l'ordre enfants → parents (PULL_ORDER) évite les
+    // violations de FK pendant la purge, une parallélisation le casserait.
+    // eslint-disable-next-line react-doctor/async-await-in-loop
+    await db.delete(SYNC_TABLES[name].table);
+  }
+  await db.delete(joueursPreparationTournois);
+  await db.delete(terrainsPreparationTournois);
+  await db.delete(preparationTournoi);
+  await db.delete(syncState);
+}
+
+/**
  * Implémentation du pull (sans verrou — appelée par pull() et syncCycle()
  * qui détiennent déjà le mutex).
  */
 async function runPull(
   options: SyncEngineOptions,
-): Promise<{ pulled: number; errors: string[] }> {
+): Promise<{ pulled: number; errors: string[]; premiumRequired: boolean }> {
   const { userId, batchSize = 200, onProgress } = options;
+  const replaceLocal = options.replaceLocal === true;
   const db = getDrizzleDb();
   const errors: string[] = [];
 
@@ -414,7 +522,8 @@ async function runPull(
   // Curseur trop vieux (> rétention des tombstones) → pull complet :
   // les suppressions des 30 derniers jours ne sont plus récupérables,
   // repartir de zéro évite de ressusciter des lignes supprimées ailleurs.
-  const storedPulledAt = stateRow?.lastPulledAt ?? 0;
+  // Remplacement complet : on repart de zéro par définition.
+  const storedPulledAt = replaceLocal ? 0 : (stateRow?.lastPulledAt ?? 0);
   const clockOffset = stateRow?.clockOffset ?? 0;
   // Le curseur est en base serveur : on compare en ramenant l'heure locale
   // en base serveur (local + clockOffset), sinon une horloge locale décalée
@@ -464,7 +573,7 @@ async function runPull(
     } catch (err) {
       // Tout ou rien : on n'applique rien, le curseur n'avance pas.
       errors.push(`Pull ${tableName}: ${errorMessage(err)}`);
-      return { pulled: 0, errors };
+      return { pulled: 0, errors, premiumRequired: false };
     }
 
     for (const remoteRow of rows) {
@@ -481,6 +590,30 @@ async function runPull(
 
   // ─── Phase 2 : application locale + curseur, une seule transaction ────────
   if (fetched.length === 0) {
+    // Un refus de lecture par la policy premium_required ne renvoie pas
+    // d'erreur : le SELECT réussit avec 0 ligne, indiscernable d'un compte
+    // vide. On interroge donc le statut serveur une seule fois ici, pour deux
+    // décisions : remonter le refus à l'UI, et ne pas avancer le curseur (il
+    // sauterait définitivement la fenêtre non lue).
+    const premiumActive = await isServerPremiumActive();
+    if (premiumActive === false) {
+      errors.push('Pull: abonnement Premium requis (statut serveur)');
+      return { pulled: 0, errors, premiumRequired: true };
+    }
+
+    // Remplacement complet d'un compte distant vide : la purge doit quand
+    // même avoir lieu, dans une transaction, puis le curseur repart de
+    // maintenant pour éviter de refaire un pull complet à chaque cycle.
+    if (replaceLocal) {
+      await runInBulkTransaction(db, async () => {
+        await deleteLocalMirror(db);
+        await upsertSyncState(db, userId, {
+          lastPulledAt: Date.now() + clockOffset,
+        });
+      });
+      return { pulled: 0, errors, premiumRequired: false };
+    }
+
     // Même sans ligne reçue, un pull complet forcé (curseur > 30 jours) doit
     // faire avancer le curseur stocké (base serveur : local + clockOffset) :
     // sinon, avec un compte distant vide, chaque cycle referait un pull
@@ -490,7 +623,7 @@ async function runPull(
         lastPulledAt: Date.now() + clockOffset,
       });
     }
-    return { pulled: 0, errors };
+    return { pulled: 0, errors, premiumRequired: false };
   }
 
   // Le driver expo-sqlite de Drizzle n'accepte que des transactions
@@ -501,6 +634,13 @@ async function runPull(
 
   try {
     await runInBulkTransaction(db, async () => {
+      // Adoption « remplacer » : la purge est dans la transaction, donc un
+      // fetch réussi ne détruit jamais les données locales avant que les
+      // lignes distantes soient prêtes à être appliquées.
+      if (replaceLocal) {
+        await deleteLocalMirror(db);
+      }
+
       // Application dans l'ordre de fetch (PUSH_ORDER, parents d'abord) :
       // les inserts enfant référencent des parents déjà insérés dans la même
       // transaction. (Les deletes sont exclus du pull — les tombstones
@@ -633,10 +773,10 @@ async function runPull(
     });
   } catch (err) {
     errors.push(`Pull apply: ${errorMessage(err)}`);
-    return { pulled: 0, errors };
+    return { pulled: 0, errors, premiumRequired: false };
   }
 
-  return { pulled: applied, errors };
+  return { pulled: applied, errors, premiumRequired: false };
 }
 
 // ─── Cycle complet ───────────────────────────────────────────────────────────
@@ -654,6 +794,7 @@ export async function syncCycle(
       pulled: 0,
       errors: ['Sync already running'],
       accountDeleted: false,
+      premiumRequired: false,
     };
   }
 
@@ -674,6 +815,9 @@ export async function syncCycle(
       pulled: pullResult.pulled,
       errors: [...pullResult.errors, ...pushResult.errors],
       accountDeleted: pushResult.accountDeleted,
+      // Refus premium vu par l'une ou l'autre des deux phases : le serveur est
+      // la seule source de vérité, l'UI doit réaligner son état dessus.
+      premiumRequired: pullResult.premiumRequired || pushResult.premiumRequired,
     };
   } finally {
     isSyncing = false;
