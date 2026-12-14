@@ -1,7 +1,4 @@
-import type {
-  CustomerInfo,
-  WebPurchaseRedemptionResultType,
-} from 'react-native-purchases';
+import type { CustomerInfo } from 'react-native-purchases';
 
 export const PREMIUM_ENTITLEMENT_ID = 'premium';
 
@@ -17,59 +14,12 @@ interface RevenueCatDeps {
   loadSdk: () => Promise<SdkModule>;
   /** web : relire le customerInfo suffit ; natif : synchro App Store / Play. */
   restore: (Purchases: PurchasesStatic) => Promise<CustomerInfo>;
-  /** true sur web (redemption links), false sur natif. */
-  supportsWebRedemption: boolean;
 }
 
 /**
- * Résultat d'une tentative de redemption, explicite pour l'appelant : « rien à
- * traiter », « à retenter » et « échec définitif » n'ont pas la même réaction
- * attendue (l'URL de retour est nettoyée ou conservée selon les cas).
- */
-export type RedemptionOutcome =
-  /** Pas un lien de redemption, ou plateforme/configuration sans redemption. */
-  | 'ignored'
-  /** Clé API absente : le SDK n'a jamais été configuré, rien n'a été tenté. */
-  | 'unconfigured'
-  /** Achat rattaché au compte. */
-  | 'redeemed'
-  /** Échec transitoire : laisser l'URL intacte pour un nouvel essai. */
-  | 'retryable'
-  /** Lien expiré : jeton mort, nettoyer l'URL. */
-  | 'expired'
-  /** Achat rattaché à un autre compte : le jeton reste valable, le signaler. */
-  | 'belongs-to-other-user'
-  /** Jeton invalide : nettoyer l'URL pour ne pas retenter en boucle. */
-  | 'failed';
-
-/**
- * Résultat d'une redemption : l'issue, plus le `customerInfo` fourni par le SDK
- * quand l'achat vient d'être rattaché (à appliquer sans relecture réseau).
- */
-export type RedemptionResult = {
-  outcome: RedemptionOutcome;
-  customerInfo?: CustomerInfo;
-};
-
-/**
- * `Record` exhaustif sur l'enum du SDK : un nouveau membre casse la compilation
- * ici plutôt que de tomber silencieusement dans une branche par défaut.
- */
-const REDEMPTION_OUTCOME: Record<
-  WebPurchaseRedemptionResultType,
-  RedemptionOutcome
-> = {
-  SUCCESS: 'redeemed',
-  ERROR: 'retryable',
-  PURCHASE_BELONGS_TO_OTHER_USER: 'belongs-to-other-user',
-  INVALID_TOKEN: 'failed',
-  EXPIRED: 'expired',
-};
-
-/**
  * Logique RevenueCat commune aux plateformes. Les différences (clé API, façon
- * de charger le SDK, stratégie de restore, redemption web) sont injectées
- * via `deps` par revenuecat.ts (web) et revenuecat.native.ts (natif).
+ * de charger le SDK, stratégie de restore) sont injectées via `deps` par
+ * revenuecat.ts (web) et revenuecat.native.ts (natif).
  */
 export function createRevenueCat(deps: RevenueCatDeps) {
   const apiKey = deps.apiKey;
@@ -182,39 +132,6 @@ export function createRevenueCat(deps: RevenueCatDeps) {
     });
   }
 
-  async function redeemWebPurchaseFromUrl(
-    url: string,
-  ): Promise<RedemptionResult> {
-    if (!deps.supportsWebRedemption) {
-      return { outcome: 'ignored' };
-    }
-    // Sans clé, `withPurchases` renvoie `undefined`, indistinguable d'un « pas
-    // un lien de redemption » : une clé web oubliée désactivait la redemption
-    // en silence. On tranche donc avant l'appel, avec une trace explicite.
-    if (!apiKey) {
-      console.warn('[RevenueCat] clé API absente');
-      return { outcome: 'unconfigured' };
-    }
-    const redemption = await withPurchases(async (Purchases) => {
-      const parsed = await Purchases.parseAsWebPurchaseRedemption(url);
-      return parsed ? Purchases.redeemWebPurchase(parsed) : null;
-    });
-    // `undefined` = `withPurchases` sans clé (garde ci-dessus, par sécurité).
-    if (redemption === undefined) {
-      return { outcome: 'unconfigured' };
-    }
-    // `null` = URL non reconnue comme lien de redemption par le SDK.
-    if (redemption === null) {
-      return { outcome: 'ignored' };
-    }
-    // Le `Record` est exhaustif sur l'enum : pas de branche par défaut à écrire.
-    return {
-      outcome: REDEMPTION_OUTCOME[redemption.result],
-      customerInfo:
-        redemption.result === 'SUCCESS' ? redemption.customerInfo : undefined,
-    };
-  }
-
   return {
     isPurchasesConfigured,
     loginRevenueCat,
@@ -222,6 +139,5 @@ export function createRevenueCat(deps: RevenueCatDeps) {
     getCustomerInfo,
     restorePurchases,
     addCustomerInfoListener,
-    redeemWebPurchaseFromUrl,
   };
 }

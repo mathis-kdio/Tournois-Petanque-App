@@ -11,5 +11,4 @@ export const revenueCat = createRevenueCat({
   apiKey: process.env.EXPO_PUBLIC_REVENUECAT_WEB_KEY,
   loadSdk,
   restore: (Purchases) => Purchases.getCustomerInfo(),
-  supportsWebRedemption: true,
 });

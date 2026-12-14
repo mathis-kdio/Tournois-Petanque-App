@@ -18,5 +18,4 @@ export const revenueCat = createRevenueCat({
   apiKey: API_KEY,
   loadSdk,
   restore: (P) => P.restorePurchases(),
-  supportsWebRedemption: false,
 });

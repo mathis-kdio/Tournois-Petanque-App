@@ -4,10 +4,9 @@ import {
   ThemeProvider,
   useTheme,
 } from '@/components/ui/theme-provider/ThemeProvider';
-import { Toast, ToastTitle, useToast } from '@/components/ui/toast';
 import { DatabaseInitializer } from '@/db/DatabaseInitializer';
 import { initPremiumListener } from '@/services/purchases/premiumStore';
-import { useWebPurchaseRedemption } from '@/services/purchases/useWebPurchaseRedemption';
+import { useCleanRedemptionToken } from '@/services/purchases/useCleanRedemptionToken';
 import { SyncTrigger } from '@/services/sync/syncTrigger';
 import '@/navigation/gesture-handler'; //https://reactnavigation.org/docs/stack-navigator/
 import { SELECTED_LANGUAGE_KEY } from '@/utils/async-storage/key';
@@ -23,8 +22,8 @@ import 'expo-dev-client';
 import { Stack, useNavigationContainerRef } from 'expo-router';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { cssInterop } from 'nativewind';
-import { ReactNode, useEffect, useRef } from 'react';
-import { I18nextProvider, useTranslation } from 'react-i18next';
+import { ReactNode, useEffect } from 'react';
+import { I18nextProvider } from 'react-i18next';
 import { Platform } from 'react-native';
 import { Provider } from 'react-redux';
 import { persistStore } from 'redux-persist';
@@ -62,36 +61,6 @@ const GluestackWrapper = ({ children }: { children: ReactNode }) => {
   );
 };
 
-/**
- * Erreur de redemption (paiement rattaché à un autre compte) rendue en toast.
- * `useWebPurchaseRedemption` vit dans `RootLayout`, donc au-dessus du
- * `ToastProvider` de `GluestackWrapper` : c'est ce composant, monté sous le
- * provider, qui affiche l'erreur remontée par le hook.
- */
-const RedemptionErrorToast = ({ message }: { message: string | null }) => {
-  const toast = useToast();
-  const { t } = useTranslation();
-  // Une même erreur ne se réaffiche pas à chaque rendu ni au double effet.
-  const shown = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!message || shown.current === message) {
-      return;
-    }
-    shown.current = message;
-    toast.show({
-      placement: 'top',
-      render: () => (
-        <Toast action="error" variant="solid">
-          <ToastTitle>{t(message)}</ToastTitle>
-        </Toast>
-      ),
-    });
-  }, [message, toast, t]);
-
-  return null;
-};
-
 export default function RootLayout() {
   let persistor = persistStore(Store);
 
@@ -120,7 +89,7 @@ export default function RootLayout() {
     initPremiumListener();
   }, []);
 
-  const { redemptionError } = useWebPurchaseRedemption();
+  useCleanRedemptionToken();
 
   useEffect(() => {
     const unlockScreenOerientation = async () => {
@@ -143,7 +112,6 @@ export default function RootLayout() {
                     <Stack screenOptions={{ headerShown: false }} />
                   </SyncTrigger>
                 </DatabaseInitializer>
-                <RedemptionErrorToast message={redemptionError} />
               </I18nextProvider>
             </GluestackWrapper>
           </ThemeProvider>

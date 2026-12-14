@@ -25,8 +25,6 @@ function makeSdk() {
       calls.push('restorePurchases');
       return { entitlements: { active: {} } };
     }),
-    parseAsWebPurchaseRedemption: jest.fn(async () => null),
-    redeemWebPurchase: jest.fn(async () => ({ result: 'SUCCESS' })),
   };
   const module = {
     default: Purchases as any,
@@ -40,14 +38,12 @@ const restoreStub = (P: any) => P.getCustomerInfo();
 function create(deps: {
   apiKey?: string | undefined;
   loadSdk: () => Promise<any>;
-  supportsWebRedemption?: boolean;
   restore?: (P: any) => Promise<any>;
 }) {
   return createRevenueCat({
     apiKey: deps.apiKey === undefined ? 'pk_test' : deps.apiKey,
     loadSdk: deps.loadSdk,
     restore: deps.restore ?? restoreStub,
-    supportsWebRedemption: deps.supportsWebRedemption ?? false,
   });
 }
 
@@ -78,24 +74,6 @@ describe('createRevenueCat', () => {
     await expect(rc.loginRevenueCat('u1')).resolves.toBeUndefined();
     expect(loadSdk).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
-  });
-
-  it("signale une clé API absente au lieu d'ignorer la redemption", async () => {
-    const { calls, Purchases, module } = makeSdk();
-    const loadSdk = jest.fn(async () => module);
-    const rc = create({ apiKey: '', loadSdk, supportsWebRedemption: true });
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-
-    // Une clé web oubliée ne doit pas ressembler à « pas un lien de redemption ».
-    await expect(
-      rc.redeemWebPurchaseFromUrl('https://app.test/?redemption_token=abc'),
-    ).resolves.toEqual({ outcome: 'unconfigured' });
-
-    expect(warn).toHaveBeenCalledWith('[RevenueCat] clé API absente');
-    expect(Purchases.parseAsWebPurchaseRedemption).not.toHaveBeenCalled();
-    expect(loadSdk).not.toHaveBeenCalled();
-    expect(calls).toEqual([]);
-    warn.mockRestore();
   });
 
   it("n'initialise qu'une seule fois, même avec des appels concurrents", async () => {
@@ -162,73 +140,5 @@ describe('createRevenueCat', () => {
     });
     await rc.restorePurchases();
     expect(Purchases.restorePurchases).toHaveBeenCalledTimes(1);
-  });
-
-  it('pas de redemption web quand la plateforme ne la supporte pas', async () => {
-    const { Purchases, module } = makeSdk();
-    const rc = create({
-      loadSdk: async () => module,
-      supportsWebRedemption: false,
-    });
-    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toEqual({
-      outcome: 'ignored',
-    });
-    expect(Purchases.parseAsWebPurchaseRedemption).not.toHaveBeenCalled();
-  });
-
-  it("ignore une URL qui n'est pas un lien de redemption", async () => {
-    const { Purchases, module } = makeSdk();
-    const rc = create({
-      loadSdk: async () => module,
-      supportsWebRedemption: true,
-    });
-    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toEqual({
-      outcome: 'ignored',
-    });
-    expect(Purchases.parseAsWebPurchaseRedemption).toHaveBeenCalledTimes(1);
-    expect(Purchases.redeemWebPurchase).not.toHaveBeenCalled();
-  });
-
-  it('délègue la redemption web au SDK quand supportée', async () => {
-    const { Purchases, module } = makeSdk();
-    (Purchases.parseAsWebPurchaseRedemption as jest.Mock).mockResolvedValue({
-      redemptionLink: 'https://x',
-    });
-    const customerInfo = { entitlements: { active: { premium: {} } } };
-    (Purchases.redeemWebPurchase as jest.Mock).mockResolvedValue({
-      result: 'SUCCESS',
-      customerInfo,
-    });
-    const rc = create({
-      loadSdk: async () => module,
-      supportsWebRedemption: true,
-    });
-    // Le customerInfo du SDK est propagé pour être appliqué sans relecture.
-    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toEqual({
-      outcome: 'redeemed',
-      customerInfo,
-    });
-    expect(Purchases.redeemWebPurchase).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([
-    ['ERROR', 'retryable'],
-    ['EXPIRED', 'expired'],
-    ['INVALID_TOKEN', 'failed'],
-    ['PURCHASE_BELONGS_TO_OTHER_USER', 'belongs-to-other-user'],
-  ])('classe le résultat %s en « %s »', async (result, expected) => {
-    const { Purchases, module } = makeSdk();
-    (Purchases.parseAsWebPurchaseRedemption as jest.Mock).mockResolvedValue({
-      redemptionLink: 'https://x',
-    });
-    (Purchases.redeemWebPurchase as jest.Mock).mockResolvedValue({ result });
-    const rc = create({
-      loadSdk: async () => module,
-      supportsWebRedemption: true,
-    });
-    await expect(rc.redeemWebPurchaseFromUrl('https://x')).resolves.toEqual({
-      outcome: expected,
-      customerInfo: undefined,
-    });
   });
 });

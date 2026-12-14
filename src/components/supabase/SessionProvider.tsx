@@ -5,10 +5,6 @@ import {
   settlePremiumLoading,
 } from '@/services/purchases/premiumStore';
 import { revenueCat } from '@/services/purchases/revenuecat';
-import {
-  markSessionLinked,
-  markSessionNotLinked,
-} from '@/services/purchases/sessionLink';
 import { Session, User } from '@supabase/supabase-js';
 import { supabaseClient } from '@utils/supabase';
 import {
@@ -38,7 +34,7 @@ interface LinkParams {
 }
 
 /**
- * Rattache le SDK RevenueCat au compte et publie l'état dans `sessionLink`.
+ * Rattache le SDK RevenueCat au compte.
  * Chaque `await` est suivi d'un contrôle du jeton : si la session a changé
  * entre-temps, rien n'est publié.
  */
@@ -57,7 +53,6 @@ const linkRevenueCat = async ({
       await revenueCat.logoutRevenueCat();
       if (!isCurrent()) return;
     }
-    markSessionNotLinked();
     settlePremiumLoading();
     return;
   }
@@ -72,7 +67,6 @@ const linkRevenueCat = async ({
   const customerInfo = await revenueCat.loginRevenueCat(userId);
   if (!isCurrent()) return;
 
-  markSessionLinked(userId);
   if (customerInfo) {
     // Le SDK renvoie l'état du compte qui vient d'être rattaché : application
     // directe, sans relecture réseau (revue #2).
@@ -119,10 +113,9 @@ export const AuthProvider = ({ children }: any) => {
     }).catch((e) => {
       if (linkTokenRef.current === token) {
         linkedUserId.current = UNSET;
-        // Échec du rattachement : refuser la redemption plutôt que risquer un
-        // achat anonyme, et refermer le chargement (sinon `guard()` laisse tout
-        // passer indéfiniment).
-        markSessionNotLinked();
+        // Échec du rattachement : ne jamais laisser croire à un achat rattaché
+        // (il partirait sur l'identifiant anonyme) et refermer le chargement,
+        // sinon `guard()` laisse tout passer indéfiniment.
         settlePremiumLoading();
       }
       console.warn('[RevenueCat] link error', e);
