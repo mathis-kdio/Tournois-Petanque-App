@@ -1,11 +1,21 @@
 import { Box } from '@/components/ui/box';
 import { useGoBack } from '@/hooks/useGoBack';
-import { applyCustomerInfo } from '@/services/purchases/premiumStore';
+import {
+  applyCustomerInfo,
+  isPremiumAvailable,
+} from '@/services/purchases/premiumStore';
 import type { CustomerInfo } from 'react-native-purchases';
 import RevenueCatUI from 'react-native-purchases-ui';
+import AchatIndisponible from './components/AchatIndisponible';
 
 const Paywall = () => {
   const goBack = useGoBack();
+
+  // Sans clé, le SDK n'est pas configuré : le paywall natif ne peut rien vendre
+  // et resterait bloqué. On affiche l'écran d'indisponibilité, comme sur web.
+  if (!isPremiumAvailable()) {
+    return <AchatIndisponible />;
+  }
 
   /**
    * Achat comme restauration : le SDK fournit le `customerInfo`, on l'applique

@@ -5,6 +5,7 @@ import { ScrollView } from '@/components/ui/scroll-view';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useGoBack } from '@/hooks/useGoBack';
+import { isPremiumAvailable } from '@/services/purchases/premiumStore';
 import { buildWebPaywallUrl } from '@/services/purchases/webPaywallUrl';
 import { useTranslation } from 'react-i18next';
 import AchatIndisponible from './AchatIndisponible';
@@ -16,7 +17,9 @@ const WebPaywall = () => {
 
   const paywallUrl = buildWebPaywallUrl(user?.id);
 
-  if (!paywallUrl) {
+  // Deux causes d'indisponibilité : pas de clé SDK (aucun suivi de l'achat) ou
+  // pas d'URL de paywall configurée.
+  if (!isPremiumAvailable() || !paywallUrl) {
     return <AchatIndisponible />;
   }
 

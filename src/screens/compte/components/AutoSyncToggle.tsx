@@ -9,17 +9,23 @@ import { useAutoSyncEnabled } from '../hooks/useAutoSyncEnabled';
 
 const AutoSyncToggle = () => {
   const { t } = useTranslation();
-  const { isPremium, isLoading: isPremiumLoading, guard } = usePremiumAccess();
+  const {
+    isPremium,
+    isLoading: isPremiumLoading,
+    isAvailable,
+    guard,
+  } = usePremiumAccess();
   const { enabled, isLoading, toggle } = useAutoSyncEnabled();
 
   // Ligne verrouillée : le press ouvre le paywall ; sinon il bascule le réglage.
   // Pendant le chargement du statut premium on ne verrouille pas : le cadenas
   // serait trompeur. La ligne reste inerte (canToggle faux, sans hint premium).
+  // Sans clé RevenueCat, aucun paywall n'est atteignable : pas de cadenas.
   //
   // Un seul chemin de bascule : le conteneur. L'interrupteur est présentationnel
   // (`pointerEvents="none"`) — deux gestionnaires déclenchaient la bascule deux
   // fois, et celui de l'interrupteur contournait la garde premium.
-  const locked = !isPremium && !isPremiumLoading;
+  const locked = isAvailable && !isPremium && !isPremiumLoading;
   const canToggle = !locked && !isLoading;
 
   const onPress = () => {

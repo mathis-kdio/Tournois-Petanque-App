@@ -50,6 +50,17 @@ export function getIsPremium(): boolean {
   return state.isPremium;
 }
 
+/**
+ * true si une clé API RevenueCat est configurée.
+ *
+ * Distinct de `isPremium` : une build sans clé n'est pas une build « non
+ * abonnée ». Sans clé, aucun achat ni aucune gestion n'est possible, donc les
+ * entrées correspondantes sont masquées.
+ */
+export function isPremiumAvailable(): boolean {
+  return revenueCat.isPurchasesConfigured();
+}
+
 function hasPremiumEntitlement(info: CustomerInfo): boolean {
   return !!info.entitlements.active[PREMIUM_ENTITLEMENT_ID];
 }

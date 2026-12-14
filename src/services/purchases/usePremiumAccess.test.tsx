@@ -3,6 +3,7 @@ import { usePremiumAccess } from './usePremiumAccess';
 
 let mockIsPremium = false;
 let mockIsLoading = false;
+let mockIsAvailable = true;
 const mockNavigate = jest.fn();
 
 jest.mock('@/services/purchases/premiumStore', () => ({
@@ -10,6 +11,7 @@ jest.mock('@/services/purchases/premiumStore', () => ({
     isPremium: mockIsPremium,
     isLoading: mockIsLoading,
   }),
+  isPremiumAvailable: () => mockIsAvailable,
 }));
 
 jest.mock('expo-router', () => ({
@@ -21,6 +23,7 @@ describe('usePremiumAccess', () => {
     jest.clearAllMocks();
     mockIsPremium = false;
     mockIsLoading = false;
+    mockIsAvailable = true;
   });
 
   it("garde : refuse l'action et ouvre le paywall hors premium", async () => {
@@ -54,5 +57,16 @@ describe('usePremiumAccess', () => {
     const { result } = await renderHook(() => usePremiumAccess());
 
     expect(result.current.isLoading).toBe(true);
+  });
+
+  it('sans clé RevenueCat, laisse passer sans ouvrir de paywall', async () => {
+    // Aucun achat n'est possible : la garde ne doit pas mener à un cul-de-sac,
+    // c'est la RLS serveur qui tranche pour les fonctions premium.
+    mockIsAvailable = false;
+    const { result } = await renderHook(() => usePremiumAccess());
+
+    expect(result.current.isAvailable).toBe(false);
+    expect(result.current.guard()).toBe(true);
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 });

@@ -8,6 +8,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import {
+  isPremiumAvailable,
   restoreAndApply,
   usePremiumState,
 } from '@/services/purchases/premiumStore';
@@ -21,6 +22,10 @@ const Abonnement = () => {
   const { t } = useTranslation();
   const router = useRouter();
   const { isPremium, isLoading } = usePremiumState();
+  // Sans clé RevenueCat, aucun achat, restore ni gestion n'est possible : les
+  // entrées correspondantes sont masquées et le statut n'est pas « non abonné »
+  // (il est simplement inconnu de l'app).
+  const available = isPremiumAvailable();
   const [restoring, setRestoring] = useState(false);
 
   const restaurer = async () => {
@@ -53,31 +58,41 @@ const Abonnement = () => {
           <Spinner size="large" aria-label={t('chargement')} />
         ) : (
           <Text className="text-typography-white text-md text-center">
-            {isPremium ? t('abonnement_premium_actif') : t('aucun_abonnement')}
+            {!available
+              ? t('achat_indisponible')
+              : isPremium
+                ? t('abonnement_premium_actif')
+                : t('aucun_abonnement')}
           </Text>
         )}
-        <Button onPress={restaurer} isDisabled={restoring}>
-          <ButtonIcon as={LoaderIcon} />
-          <ButtonText className="ml-2">{t('restaurer_achats')}</ButtonText>
-        </Button>
+        {available && (
+          <Button onPress={restaurer} isDisabled={restoring}>
+            <ButtonIcon as={LoaderIcon} />
+            <ButtonText className="ml-2">{t('restaurer_achats')}</ButtonText>
+          </Button>
+        )}
         <Divider />
         <Text className="text-typography-white text-md font-bold">
           {t('avantages_premium')}
         </Text>
         <Avantages />
-        {isLoading ? null : isPremium ? (
-          Platform.OS !== 'web' && (
-            <Button onPress={openStoreSubscriptions}>
+        {available && !isLoading ? (
+          isPremium ? (
+            Platform.OS !== 'web' && (
+              <Button onPress={openStoreSubscriptions}>
+                <ButtonIcon as={StarIcon} />
+                <ButtonText className="ml-2">
+                  {t('gerer_abonnement')}
+                </ButtonText>
+              </Button>
+            )
+          ) : (
+            <Button action="primary" onPress={() => router.push('/paywall')}>
               <ButtonIcon as={StarIcon} />
-              <ButtonText className="ml-2">{t('gerer_abonnement')}</ButtonText>
+              <ButtonText className="ml-2">{t('passer_premium')}</ButtonText>
             </Button>
           )
-        ) : (
-          <Button action="primary" onPress={() => router.push('/paywall')}>
-            <ButtonIcon as={StarIcon} />
-            <ButtonText className="ml-2">{t('passer_premium')}</ButtonText>
-          </Button>
-        )}
+        ) : null}
       </VStack>
     </ScrollView>
   );
