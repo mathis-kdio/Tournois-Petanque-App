@@ -101,22 +101,16 @@ const BlockLogoutAlertDialog: React.FC<Props> = ({
         </AlertDialogHeader>
         <AlertDialogBody>
           <Text>{t('logout_non_sync_texte')}</Text>
-          {!isPremium && <Text className="mt-3">{t('sync_auto_premium')}</Text>}
         </AlertDialogBody>
         <AlertDialogFooter>
           <VStack space="sm" style={{ width: '100%' }}>
-            {isPremium ? (
+            {/* Pas de relance de synchro hors premium : elle serait refusée par
+                le serveur. Aucune mention du premium non plus : la déconnexion
+                reste un droit, l'utilisateur choisit de perdre ses données ou
+                d'annuler. */}
+            {isPremium && (
               <Button onPress={reessayerSync}>
                 <ButtonText>{t('logout_reessayer_sync')}</ButtonText>
-              </Button>
-            ) : (
-              <Button
-                onPress={() => {
-                  setLogoutBlockedOpen(false);
-                  router.push('/paywall');
-                }}
-              >
-                <ButtonText>{t('passer_premium')}</ButtonText>
               </Button>
             )}
             <Button
