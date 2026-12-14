@@ -2,7 +2,7 @@ import { HStack } from '@/components/ui/hstack';
 import { Pressable } from '@/components/ui/pressable';
 import { StyledSwitch } from '@/components/ui/switch/styled-switch';
 import { Text } from '@/components/ui/text';
-import { usePremiumAccess } from '@/services/purchases/usePremiumAccess';
+import { usePremiumGate } from '@/services/purchases/premiumGate';
 import FontAwesome from '@react-native-vector-icons/fontawesome';
 import { useTranslation } from 'react-i18next';
 import { useAutoSyncEnabled } from '../hooks/useAutoSyncEnabled';
@@ -14,7 +14,7 @@ const AutoSyncToggle = () => {
     isLoading: isPremiumLoading,
     isAvailable,
     guard,
-  } = usePremiumAccess();
+  } = usePremiumGate();
   const { enabled, isLoading, toggle } = useAutoSyncEnabled();
 
   // Ligne verrouillée : le press ouvre le paywall ; sinon il bascule le réglage.

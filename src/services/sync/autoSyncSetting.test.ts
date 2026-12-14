@@ -1,17 +1,12 @@
 /**
  * Tests du réglage « synchronisation automatique ».
  *
- * Couvre : valeur par défaut (true), persistance du choix, et la règle
- * métier — toute synchro est réservée au premium (getIsPremium), et les
- * déclencheurs automatiques exigent en plus le réglage activé.
+ * Ce module ne porte que la persistance du réglage : la règle premium et la
+ * combinaison « premium + réglage » sont testées dans `premiumGate.test.tsx`.
  */
 
 import { AUTO_SYNC_ENABLED_KEY } from '@/utils/async-storage/key';
-import {
-  getAutoSyncEnabled,
-  canAutoSync,
-  setAutoSyncEnabled,
-} from './autoSyncSetting';
+import { getAutoSyncEnabled, setAutoSyncEnabled } from './autoSyncSetting';
 
 const asyncStorageStore = new Map<string, string>();
 const mockGetItem = jest.fn((key: string) =>
@@ -28,12 +23,6 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
     getItem: (key: any) => mockGetItem(key),
     setItem: (key: any, value: any) => mockSetItem(key, value),
   },
-}));
-
-const mockGetIsPremium = jest.fn((): boolean => false);
-
-jest.mock('@/services/purchases/premiumStore', () => ({
-  getIsPremium: () => mockGetIsPremium(),
 }));
 
 describe('autoSyncSetting', () => {
@@ -53,33 +42,5 @@ describe('autoSyncSetting', () => {
 
     await setAutoSyncEnabled(true);
     await expect(getAutoSyncEnabled()).resolves.toBe(true);
-  });
-
-  it('premium + réglage activé → synchro auto active', async () => {
-    mockGetIsPremium.mockReturnValue(true);
-    await expect(canAutoSync()).resolves.toBe(true);
-  });
-
-  it('premium + réglage désactivé → synchro auto inactive', async () => {
-    mockGetIsPremium.mockReturnValue(true);
-    await setAutoSyncEnabled(false);
-    await expect(canAutoSync()).resolves.toBe(false);
-  });
-
-  it('non premium → synchro auto inactive même si le réglage est activé', async () => {
-    mockGetIsPremium.mockReturnValue(false);
-    await expect(canAutoSync()).resolves.toBe(false);
-
-    await setAutoSyncEnabled(true);
-    await expect(canAutoSync()).resolves.toBe(false);
-  });
-
-  it('premium + réglage désactivé → la synchro manuelle reste ouverte', async () => {
-    // Le réglage ne concerne que les déclencheurs automatiques : le droit de
-    // synchroniser, lui, ne dépend que du premium.
-    await setAutoSyncEnabled(false);
-    mockGetIsPremium.mockReturnValue(true);
-    await expect(canAutoSync()).resolves.toBe(false);
-    expect(mockGetIsPremium()).toBe(true);
   });
 });

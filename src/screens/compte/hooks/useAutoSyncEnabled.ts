@@ -5,7 +5,7 @@ import {
 } from '@/services/sync/autoSyncSetting';
 import { useEffect, useState } from 'react';
 
-/** Réglage local de la synchro auto. Le verrou premium est porté par `usePremiumAccess`. */
+/** Réglage local de la synchro auto. Le verrou premium est porté par `premiumGate`. */
 export function useAutoSyncEnabled() {
   const [stored, setStored] = useState<boolean | undefined>(undefined);
 

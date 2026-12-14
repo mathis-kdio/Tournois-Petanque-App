@@ -1,12 +1,11 @@
 /**
  * Réglage « synchronisation automatique ».
  *
- * Toute synchro est réservée au premium ; en plus, les déclencheurs automatiques
- * exigent ce réglage local (activé par défaut : aucune valeur stockée = true).
- * Le pull-to-refresh et « forcer la synchronisation » restent manuels.
+ * Ce module ne porte que le réglage local (activé par défaut : aucune valeur
+ * stockée = true). La règle « la synchro exige Premium » vit dans
+ * `services/purchases/premiumGate`.
  */
 
-import { getIsPremium } from '@/services/purchases/premiumStore';
 import { AUTO_SYNC_ENABLED_KEY } from '@/utils/async-storage/key';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -21,17 +20,4 @@ export async function getAutoSyncEnabled(): Promise<boolean> {
 
 export async function setAutoSyncEnabled(enabled: boolean): Promise<void> {
   await AsyncStorage.setItem(AUTO_SYNC_ENABLED_KEY, String(enabled));
-}
-
-/**
- * Règle unique de la synchro : elle est réservée au premium, quel que soit le
- * déclencheur. Les écrans ne décident que de la réaction au refus (paywall ou
- * toast) ; côté React, `usePremiumAccess` porte la même règle de façon réactive.
- * `false` pour un non-premium, quelle que soit la valeur stockée.
- */
-export async function canAutoSync(): Promise<boolean> {
-  if (!getIsPremium()) {
-    return false;
-  }
-  return getAutoSyncEnabled();
 }

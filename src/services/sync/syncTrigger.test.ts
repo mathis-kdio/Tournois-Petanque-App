@@ -1,11 +1,8 @@
 import { act, renderHook } from '@testing-library/react-native';
 
 import { onSyncWrite } from '@/db/sync/writeBus';
-import {
-  getIsPremium,
-  refreshPremium,
-} from '@/services/purchases/premiumStore';
-import { canAutoSync } from '@/services/sync/autoSyncSetting';
+import { canRunSync } from '@/services/purchases/premiumGate';
+import { refreshPremium } from '@/services/purchases/premiumStore';
 import { prepareLoginSync } from '@/services/sync/syncAccount';
 import { push, syncCycle, updateClockOffset } from '@/services/sync/syncEngine';
 import NetInfo from '@react-native-community/netinfo';
@@ -30,12 +27,11 @@ jest.mock('@/db/sync/writeBus', () => ({
   onSyncWrite: jest.fn(() => () => {}),
 }));
 
-jest.mock('@/services/sync/autoSyncSetting', () => ({
-  canAutoSync: jest.fn(),
+jest.mock('@/services/purchases/premiumGate', () => ({
+  canRunSync: jest.fn(),
 }));
 
 jest.mock('@/services/purchases/premiumStore', () => ({
-  getIsPremium: jest.fn(),
   refreshPremium: jest.fn(),
   usePremiumState: () => ({ isPremium: mockIsPremium, isLoading: false }),
 }));
@@ -76,10 +72,9 @@ jest.mock('@/services/sync/components/RecoveringOverlay', () => ({
 const prepareLoginSyncMock = prepareLoginSync as jest.Mock;
 const syncCycleMock = syncCycle as jest.Mock;
 const pushMock = push as jest.Mock;
-const canAutoSyncMock = canAutoSync as jest.Mock;
+const canRunSyncMock = canRunSync as jest.Mock;
 const updateClockOffsetMock = updateClockOffset as jest.Mock;
 const refreshPremiumMock = refreshPremium as jest.Mock;
-const getIsPremiumMock = getIsPremium as jest.Mock;
 const onSyncWriteMock = onSyncWrite as jest.Mock;
 const netInfoFetchMock = NetInfo.fetch as jest.Mock;
 
@@ -121,10 +116,9 @@ beforeEach(() => {
   prepareLoginSyncMock.mockResolvedValue(IDLE_PLAN);
   syncCycleMock.mockResolvedValue(CLEAN_CYCLE);
   pushMock.mockResolvedValue({ pushed: 0, errors: [] });
-  canAutoSyncMock.mockResolvedValue(true);
+  canRunSyncMock.mockImplementation(async () => mockIsPremium);
   updateClockOffsetMock.mockResolvedValue(undefined);
   refreshPremiumMock.mockResolvedValue(undefined);
-  getIsPremiumMock.mockReturnValue(true);
   netInfoFetchMock.mockResolvedValue({
     isConnected: true,
     isInternetReachable: true,
@@ -244,6 +238,7 @@ describe('useSyncTrigger', () => {
   });
 
   it('une écriture locale déclenche un push debouncé pour le compte courant', async () => {
+    mockIsPremium = true;
     jest.useFakeTimers();
     let fireWrite: (() => void) | null = null;
     onSyncWriteMock.mockImplementation((listener: () => void) => {

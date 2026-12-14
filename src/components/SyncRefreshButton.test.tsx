@@ -16,10 +16,10 @@ jest.mock('@/hooks/useManualRefresh', () => ({
   }),
 }));
 
-// La redirection paywall de la garde est testée dans usePremiumAccess.test.tsx :
+// La redirection paywall de la garde est testée dans premiumGate.test.tsx :
 // ici seul compte le fait que l'action est refusée ou non.
-jest.mock('@/services/purchases/usePremiumAccess', () => ({
-  usePremiumAccess: () => ({ isPremium: mockIsPremium, guard: mockGuard }),
+jest.mock('@/services/purchases/premiumGate', () => ({
+  usePremiumGate: () => ({ isPremium: mockIsPremium, guard: mockGuard }),
 }));
 
 jest.mock('react-i18next', () => ({

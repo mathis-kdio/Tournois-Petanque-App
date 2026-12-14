@@ -13,7 +13,7 @@ import { Heading } from '@/components/ui/heading';
 import { CloseIcon, Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
-import { usePremiumAccess } from '@/services/purchases/usePremiumAccess';
+import { usePremiumGate } from '@/services/purchases/premiumGate';
 import {
   checkLogout,
   forceLogoutAndPurge,
@@ -37,7 +37,7 @@ const BlockLogoutAlertDialog: React.FC<Props> = ({
 }) => {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const { isPremium } = usePremiumAccess();
+  const { isPremium } = usePremiumGate();
   const router = useRouter();
 
   const deconnexionForcer = async () => {

@@ -24,12 +24,11 @@
 
 import { useAuth } from '@/components/supabase/SessionProvider';
 import { onSyncWrite } from '@/db/sync/writeBus';
+import { canRunSync } from '@/services/purchases/premiumGate';
 import {
-  getIsPremium,
   refreshPremium,
   usePremiumState,
 } from '@/services/purchases/premiumStore';
-import { canAutoSync } from '@/services/sync/autoSyncSetting';
 import { AccountDeletedDialog } from '@/services/sync/components/AccountDeletedDialog';
 import { AdoptionDialog } from '@/services/sync/components/AdoptionDialog';
 import { RecoveringOverlay } from '@/services/sync/components/RecoveringOverlay';
@@ -159,8 +158,9 @@ export function useSyncTrigger() {
       // `syncCycle` finissait en « Unhandled promise rejection ».
       let syncing = false;
       try {
-        const allowed =
-          trigger === 'auto' ? await canAutoSync() : getIsPremium();
+        // Règle unique (premium + réglage pour l'automatique), portée par
+        // `premiumGate`.
+        const allowed = await canRunSync(trigger);
         if (!allowed) return;
         // Adoption en attente de choix → suspendre les cycles automatiques
         // (le choix de l'utilisateur déclenchera la synchro adaptée).
@@ -235,8 +235,8 @@ export function useSyncTrigger() {
   const runPush = useCallback(
     async (reason: string) => {
       if (!userId) return;
-      // Push automatique = synchro automatique (premium uniquement).
-      if (!(await canAutoSync())) return;
+      // Push automatique = synchro automatique : même règle que le cycle.
+      if (!(await canRunSync('auto'))) return;
 
       console.log(`[sync] push triggered: ${reason}`);
       const result = await push({ userId });

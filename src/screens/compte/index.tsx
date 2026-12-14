@@ -7,7 +7,7 @@ import { LoaderIcon, LockIcon, TrashIcon } from '@/components/ui/icon';
 import { ScrollView } from '@/components/ui/scroll-view';
 import { Spinner } from '@/components/ui/spinner';
 import { VStack } from '@/components/ui/vstack';
-import { usePremiumAccess } from '@/services/purchases/usePremiumAccess';
+import { usePremiumGate } from '@/services/purchases/premiumGate';
 import { checkLogout, logoutAndPurge } from '@/services/sync/syncAccount';
 import Item from '@components/Item';
 import { useRouter } from 'expo-router';
@@ -22,7 +22,7 @@ import { useForceSync } from './hooks/useForceSync';
 const Compte = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const { isPremium, isLoading, guard } = usePremiumAccess();
+  const { isPremium, isLoading, guard } = usePremiumGate();
   const router = useRouter();
 
   const [logoutBlockedOpen, setLogoutBlockedOpen] = useState(false);
