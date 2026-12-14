@@ -431,65 +431,46 @@ créent la RPC `apply_revenuecat_event()`.
 `supabase/functions/revenuecat-webhook/index.ts`, déployée avec
 `verify_jwt = false` : le secret partagé est donc la seule authentification.
 L'interprétation des events vit dans `event.ts` (pure, testée en Jest), le
-transport HTTP applique dans cet ordre :
+transport dans `handler.ts` (sans effet de bord, testé en Deno), et `index.ts`
+ne garde que le câblage du runtime. Ordre du transport :
 
-1. `POST` uniquement (405), corps borné à 64 000 octets (413) ;
-2. authentification **avant** de parser le corps : en-tête
+1. `POST` uniquement (405) ;
+2. `content-length` annoncé supérieur à 64 000 octets → 413 ;
+3. authentification **avant** de lire le corps : en-tête
    `Authorization: Bearer <REVENUECAT_WEBHOOK_SECRET>` comparé à temps constant
-   (`timingSafeEqual`), sinon 401. Sans `REVENUECAT_WEBHOOK_SECRET`, seul l'event
-   `TEST` du dashboard est accepté (aucune écriture) ;
-3. JSON invalide → 400 ; event sans `type` ou `app_user_id` → 400 (un 200 le
+   (`timingSafeEqual`), sinon 401. **Sans secret, tout est refusé en 401** : un
+   appelant anonyme ne peut pas distinguer « secret absent » de « secret
+   erroné » ;
+4. lecture du corps **en flux**, interrompue dès le dépassement de 64 000
+   octets (413) : un corps `Transfer-Encoding: chunked` reste borné, il ne peut
+   pas faire allouer une mémoire non bornée ;
+5. JSON invalide → 400 ; event sans `type` ou `app_user_id` → 400 (un 200 le
    perdrait, RevenueCat ne rejoue pas un 2xx) ;
-4. `app_user_id` non-uuid → 200 `skipped` (filet de sécurité, cf. § 0) ;
-5. écriture par la RPC `apply_revenuecat_event(...)`, qui met à jour
+6. `app_user_id` non-uuid → 200 `skipped` (filet de sécurité, cf. § 0) ;
+7. garde d'environnement : un event `SANDBOX` n'est appliqué que si le profil
+   porte `is_tester = true` (migration 0007) ; tout autre environnement que
+   `PRODUCTION` est ignoré en 200 ;
+8. écriture par la RPC `apply_revenuecat_event(...)`, qui met à jour
    `profiles.is_premium`, `premium_expires_at` et `revenuecat_app_user_id` puis
    ignore un event plus ancien que le dernier appliqué ; profil inconnu
    (`no_profile`) → 500 pour déclencher les tentatives de RevenueCat.
 
 ```typescript
-// Extrait : le fichier réel porte en plus les gardes de méthode et de taille.
-import { analyseEvent, isIgnored, timingSafeEqual } from './event.ts';
-
-export async function handle(req: Request): Promise<Response> {
-  if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405);
-
-  const secret = Deno.env.get('REVENUECAT_WEBHOOK_SECRET');
-  const expectedAuth = `Bearer ${secret ?? ''}`;
-  if (
-    secret &&
-    !timingSafeEqual(req.headers.get('authorization') ?? '', expectedAuth)
-  ) {
-    return json({ error: 'unauthorized' }, 401);
-  }
-
-  const body = JSON.parse(new TextDecoder().decode(await req.arrayBuffer()));
-  const event = body?.event ?? body; // payloads v2 (`{ event }`) et v1
-  if (!event?.type || !event?.app_user_id) {
-    return json({ error: 'missing fields' }, 400);
-  }
-
-  const analysis = analyseEvent(event);
-  if (isIgnored(analysis)) {
-    return json({ received: true, skipped: analysis.skipped });
-  }
-
-  const { data, error } = await supabase.rpc('apply_revenuecat_event', {
-    p_app_user_id: event.app_user_id,
-    p_is_premium: analysis.isPremium ?? null,
-    p_set_expires: analysis.expiresAt !== undefined,
-    p_expires_at: analysis.expiresAt ?? null,
-    p_event_at: analysis.eventAt,
-  });
-  if (error) return json({ error: error.message }, 500);
-  if (data === 'no_profile') {
-    return json({ received: true, outcome: data }, 500);
-  }
-
-  return json({ received: true, outcome: data });
-}
-
+// index.ts : câblage runtime ; le handler injecte secret, RPC et drapeau testeur.
+const handle = createHandler({
+  getSecret: () => Deno.env.get('REVENUECAT_WEBHOOK_SECRET'),
+  applyEvent: (params) => supabase.rpc('apply_revenuecat_event', params),
+  isTester: async (appUserId) => {
+    // lecture de profiles.is_tester avec la clé service_role
+    /* ... */
+  },
+});
 Deno.serve(handle);
 ```
+
+`deno check`, `deno lint` et `deno test` du handler tournent en CI (job
+« Check Edge Functions ») : `tsc` ne peut pas vérifier ce module (import
+`https://esm.sh/...` et globales `Deno`).
 
 ```bash
 supabase functions deploy revenuecat-webhook
@@ -574,15 +555,21 @@ eas build --profile preview --platform all
 EXPO_PUBLIC_REVENUECAT_IOS_KEY=appl_xxxxxxxxxxxx
 EXPO_PUBLIC_REVENUECAT_ANDROID_KEY=goog_xxxxxxxxxxxx
 EXPO_PUBLIC_REVENUECAT_WEB_KEY=web_xxxxxxxxxxxx   # app "RevenueCat Billing (Web)"
+EXPO_PUBLIC_REVENUECAT_WEB_PAYWALL_URL=https://pay.rev.cat/xxxxxxxxxxxx
+# Portail de gestion web (Stripe) : secours quand customerInfo.managementURL
+# est absent.
+EXPO_PUBLIC_REVENUECAT_WEB_PORTAL_URL=https://billing.stripe.com/p/session/xxxxxxxxxxxx
 ```
 
 ---
 
 ## 12. Phase 7 — Web (RevenueCat Billing / Stripe)
 
-Le SDK `react-native-purchases` supporte le web : achats web via **RevenueCat Billing** (Stripe),
-mêmes entitlements que iOS/Android. Le code est déjà prêt (`Platform.select` sur la clé web,
-paywall rendu sur web aussi).
+Le web utilise **RevenueCat Billing** (Stripe) via le **paywall hébergé** :
+mêmes entitlements que iOS/Android, mais **sans redemption** côté application
+(voir « Limites web connues »). L'achat est attribué au compte par
+`app_user_id`, donc le webhook met à jour `profiles.is_premium` comme pour le
+mobile.
 
 ### Dashboard RevenueCat
 
@@ -592,14 +579,13 @@ paywall rendu sur web aussi).
    `premium_monthly` (2,99 €/mois) et `premium_yearly` (14,99 €/an).
 4. **Les rattacher** à l'entitlement `premium` et à l'offering `default` (mêmes packages `$rc_monthly` / `$rc_annual`) — le SDK choisit automatiquement le produit selon la plateforme.
 5. **URL de retour Stripe** : dans les réglages de l'app web, définir la return URL (ex: `http://localhost:8081/paywall` en dev, `https://<domaine>/paywall` en prod).
-6. Le même **paywall no-code** s'affiche sur web (V2 paywalls supportés sur web).
 
-### Code (déjà en place)
+### Code livré
 
-- `revenuecat.ts` : `Platform.select({ web: EXPO_PUBLIC_REVENUECAT_WEB_KEY })`, `isPurchasesConfigured()` vrai sur web, `redeemWebPurchaseFromUrl()` (redemption web).
-- `useWebPurchaseRedemption.ts` : appelé dans `_layout.tsx` — si l'URL courante est un lien de redemption `rev.cat`, on le redeeme (`Purchases.redeemWebPurchase`) puis `refreshPremium()`.
-- `src/screens/paywall/index.native.tsx` : sur **mobile** → `RevenueCatUI.Paywall` (natif no-code). Sur **web**, `src/screens/paywall/index.tsx` → `WebPaywall` (custom) qui ouvre le **paywall hébergé** RevenueCat (`EXPO_PUBLIC_REVENUECAT_WEB_PAYWALL_URL`, lien `rev.cat/...` du dashboard) avec `?app_user_id=<user.id>` → Stripe Checkout → retour à la return URL → redemption auto.
-- `restorePurchases()` : sur web, fallback sur `getCustomerInfo()`.
+- `revenuecat.ts` : clé `EXPO_PUBLIC_REVENUECAT_WEB_KEY`, `isPurchasesConfigured()` vrai sur web, `restore` = relecture du `customerInfo`.
+- `src/screens/paywall/index.tsx` → `WebPaywall` : ouvre le **paywall hébergé** RevenueCat (`EXPO_PUBLIC_REVENUECAT_WEB_PAYWALL_URL`) avec `?app_user_id=<user.id>` → Stripe Checkout → retour à la return URL. Sur les deux plateformes, l'absence de clé affiche `AchatIndisponible`.
+- `useCleanRedemptionToken.ts` : au montage, retire `redemption_token` de l'URL web. Il n'y a rien à redenrer : l'entitlement arrive par `getCustomerInfo()` sur le même `app_user_id`.
+- `src/screens/abonnement` : un abonné web dispose de « Gérer mon abonnement », qui ouvre `customerInfo.managementURL` (portail Stripe), sinon `EXPO_PUBLIC_REVENUECAT_WEB_PORTAL_URL`. Sur web, « Restaurer mes achats » est libellé « Vérifier mon abonnement ».
 - `loginRevenueCat(user.id)` fonctionne sur web → abonnement partagé mobile ↔ web.
 
 > **Note SDK v11** : `RevenueCatUI.Paywall` sur web affiche un faux « Preview Paywall » (`shouldUsePreviewAPIMode()` = true sur web). Le vrai achat web passe obligatoirement par le **paywall hébergé** (lien rev.cat) + Stripe, d'où le `WebPaywall` custom.
@@ -610,4 +596,9 @@ Aucun changement : les achats web envoient les mêmes événements (`store: "STR
 
 ### Limites web connues
 
-`getProducts`, `purchaseProduct`, `restorePurchases` natifs non supportés sur web — on passe par le Paywall + `getCustomerInfo`.
+En mode navigateur (SDK `react-native-purchases` 11), `isWebPurchaseRedemptionURL`,
+`redeemWebPurchase`, `getProducts`, `purchaseProduct` et `restorePurchases`
+lèvent « not supported on web platform ». Le web ne passe donc pas par une
+redemption : il s'appuie sur `app_user_id` (paywall hébergé) et sur le statut
+serveur écrit par le webhook. `restorePurchases()` y est une simple relecture du
+`customerInfo`.
