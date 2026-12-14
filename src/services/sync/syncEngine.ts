@@ -495,6 +495,9 @@ export async function pull(
  */
 async function deleteLocalMirror(db: DbOrTx): Promise<void> {
   for (const name of PULL_ORDER) {
+    // Séquentiel volontaire : l'ordre enfants → parents (PULL_ORDER) évite les
+    // violations de FK pendant la purge, une parallélisation le casserait.
+    // eslint-disable-next-line react-doctor/async-await-in-loop
     await db.delete(SYNC_TABLES[name].table);
   }
   await db.delete(joueursPreparationTournois);
