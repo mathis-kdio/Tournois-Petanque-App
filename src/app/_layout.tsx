@@ -115,7 +115,8 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    // Initialise le SDK (via le listener) et déclenche la 1re lecture premium.
+    // Abonne le listener du SDK. Aucune lecture de statut n'est déclenchée ici :
+    // le premium arrive avec la session (`logIn` puis `refreshPremium`).
     initPremiumListener();
   }, []);
 
