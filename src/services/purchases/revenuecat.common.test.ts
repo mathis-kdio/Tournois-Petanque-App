@@ -4,6 +4,9 @@ type Calls = string[];
 
 function makeSdk() {
   const calls: Calls = [];
+  // Identité simulée du SDK : `logIn`/`logOut` la font réellement évoluer, ce
+  // qui permet de vérifier l'ordre des transitions et l'identité appliquée.
+  let appUserId = 'user-1';
   const Purchases = {
     setLogLevel: jest.fn(() => calls.push('setLogLevel')),
     configure: jest.fn(() => calls.push('configure')),
@@ -11,13 +14,15 @@ function makeSdk() {
       calls.push('getCustomerInfo');
       return { entitlements: { active: {} } };
     }),
-    logIn: jest.fn(async () => {
+    logIn: jest.fn(async (userId: string) => {
       calls.push('logIn');
+      appUserId = userId;
       return { customerInfo: { entitlements: { active: {} } } };
     }),
-    getAppUserID: jest.fn(async () => 'user-1'),
+    getAppUserID: jest.fn(async () => appUserId),
     logOut: jest.fn(async () => {
       calls.push('logOut');
+      appUserId = '$RCAnonymousID:nouveau';
     }),
     addCustomerInfoUpdateListener: jest.fn(),
     removeCustomerInfoUpdateListener: jest.fn(),
@@ -88,6 +93,35 @@ describe('createRevenueCat', () => {
     ]);
     expect(loadSdk).toHaveBeenCalledTimes(1);
     expect(calls.filter((c) => c === 'configure')).toHaveLength(1);
+  });
+
+  it('sérialise logOut puis logIn : le SDK finit sur le nouveau compte', async () => {
+    const { calls, Purchases, module } = makeSdk();
+    const rc = create({ loadSdk: async () => module });
+
+    // Déconnexion puis connexion rapide : sans file, le logOut pouvait
+    // s'appliquer après le logIn et laisser le SDK anonyme.
+    await Promise.all([rc.logoutRevenueCat(), rc.loginRevenueCat('u2')]);
+
+    expect(calls.filter((c) => c === 'logOut' || c === 'logIn')).toEqual([
+      'logOut',
+      'logIn',
+    ]);
+    await expect(Purchases.getAppUserID()).resolves.toBe('u2');
+  });
+
+  it("échoue si le SDK n'a pas appliqué l'identité du logIn", async () => {
+    const { Purchases, module } = makeSdk();
+    // Le SDK répond sans changer d'identifiant : l'app ne doit pas publier
+    // « rattaché » et laisser partir un achat anonyme.
+    Purchases.logIn.mockImplementationOnce(async () => ({
+      customerInfo: { entitlements: { active: {} } },
+    }));
+    const rc = create({ loadSdk: async () => module });
+
+    await expect(rc.loginRevenueCat('u2')).rejects.toThrow(
+      'identité non appliquée',
+    );
   });
 
   it("retente l'initialisation après un échec", async () => {

@@ -83,6 +83,39 @@ export function createRevenueCat(deps: RevenueCatDeps) {
   }
 
   /**
+   * File des transitions d'identité du SDK (`logIn` / `logOut`).
+   *
+   * Le SDK n'est pas réentrant sur ces mutations : sans file, un `logOut`
+   * demandé par une déconnexion pouvait s'appliquer après le `logIn` du compte
+   * suivant, laissant le SDK anonyme alors que l'app avait publié « rattaché »
+   * — l'achat partait alors sur un identifiant que le webhook ignore.
+   * Les lectures (`getCustomerInfo`, restore) passent aussi par la file : elles
+   * ne doivent pas observer l'identité d'avant une transition en attente.
+   */
+  let identityQueue: Promise<unknown> = Promise.resolve();
+
+  function enqueueIdentity<T>(task: () => Promise<T>): Promise<T> {
+    const run = identityQueue.then(task, task);
+    // La file ne reste jamais rejetée : l'erreur est rendue à l'appelant et la
+    // transition suivante doit pouvoir s'exécuter.
+    identityQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Vérifie l'identité réellement appliquée par le SDK avant de conclure. */
+  async function assertAppUserId(
+    Purchases: PurchasesStatic,
+    expected: string,
+  ): Promise<void> {
+    const actual = await Purchases.getAppUserID();
+    if (actual !== expected) {
+      throw new Error(
+        `[RevenueCat] identité non appliquée (${actual} ≠ ${expected})`,
+      );
+    }
+  }
+
+  /**
    * Rattache le SDK au compte connecté. Tout achat doit suivre ce `logIn` :
    * l'`app_user_id` doit être l'uuid Supabase pour que le webhook écrive
    * `profiles.is_premium` (docs/plan-revenuecat.md § 0).
@@ -90,29 +123,43 @@ export function createRevenueCat(deps: RevenueCatDeps) {
    * Retourne le `customerInfo` du compte rattaché, déjà à jour : l'appelant peut
    * l'appliquer sans relecture réseau (`undefined` = SDK non configuré).
    */
-  async function loginRevenueCat(
-    userId: string,
-  ): Promise<CustomerInfo | undefined> {
-    const result = await withPurchases((Purchases) => Purchases.logIn(userId));
-    return result?.customerInfo;
+  function loginRevenueCat(userId: string): Promise<CustomerInfo | undefined> {
+    return enqueueIdentity(async () => {
+      const result = await withPurchases(async (Purchases) => {
+        const logged = await Purchases.logIn(userId);
+        await assertAppUserId(Purchases, userId);
+        return logged;
+      });
+      return result?.customerInfo;
+    });
   }
 
-  async function logoutRevenueCat(): Promise<void> {
-    await withPurchases(async (Purchases) => {
-      const currentId = await Purchases.getAppUserID();
-      if (currentId.startsWith('$RCAnonymousID')) {
-        return;
-      }
-      await Purchases.logOut();
+  function logoutRevenueCat(): Promise<void> {
+    return enqueueIdentity(async () => {
+      await withPurchases(async (Purchases) => {
+        const currentId = await Purchases.getAppUserID();
+        if (currentId.startsWith('$RCAnonymousID')) {
+          return;
+        }
+        await Purchases.logOut();
+        const after = await Purchases.getAppUserID();
+        if (!after.startsWith('$RCAnonymousID')) {
+          throw new Error('[RevenueCat] déconnexion non appliquée');
+        }
+      });
     });
   }
 
   function getCustomerInfo(): Promise<CustomerInfo | undefined> {
-    return withPurchases((Purchases) => Purchases.getCustomerInfo());
+    return identityQueue.then(() =>
+      withPurchases((Purchases) => Purchases.getCustomerInfo()),
+    );
   }
 
   function restorePurchases(): Promise<CustomerInfo | undefined> {
-    return withPurchases((Purchases) => deps.restore(Purchases));
+    return identityQueue.then(() =>
+      withPurchases((Purchases) => deps.restore(Purchases)),
+    );
   }
 
   /**
