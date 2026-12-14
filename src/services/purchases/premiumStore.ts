@@ -3,11 +3,20 @@ import type { CustomerInfo } from 'react-native-purchases';
 import { revenueCat } from './revenuecat';
 import { PREMIUM_ENTITLEMENT_ID } from './revenuecat.common';
 
-export type PremiumState = { isPremium: boolean; isLoading: boolean };
+export type PremiumState = {
+  isPremium: boolean;
+  isLoading: boolean;
+  /**
+   * URL de gestion de l'abonnement fournie par le SDK (`customerInfo`), null
+   * si inconnue. Sur web, c'est le portail de facturation (Stripe).
+   */
+  managementUrl: string | null;
+};
 
 let state: PremiumState = {
   isPremium: false,
   isLoading: revenueCat.isPurchasesConfigured(),
+  managementUrl: null,
 };
 const listeners = new Set<() => void>();
 
@@ -19,7 +28,8 @@ function patch(next: Partial<PremiumState>) {
   const merged = { ...state, ...next };
   if (
     merged.isPremium === state.isPremium &&
-    merged.isLoading === state.isLoading
+    merged.isLoading === state.isLoading &&
+    merged.managementUrl === state.managementUrl
   ) {
     return;
   }
@@ -99,7 +109,7 @@ export function applyCustomerInfo(
     return state.isPremium;
   }
   const isPremium = hasPremiumEntitlement(info);
-  setPremium(isPremium);
+  patch({ isPremium, managementUrl: info.managementURL ?? null });
   return isPremium;
 }
 
@@ -113,6 +123,7 @@ export function resetPremium(): void {
   patch({
     isPremium: false,
     isLoading: revenueCat.isPurchasesConfigured(),
+    managementUrl: null,
   });
 }
 

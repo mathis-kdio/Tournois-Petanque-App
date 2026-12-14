@@ -2,7 +2,7 @@ import Avantages from '@/components/abonnement/Avantages';
 import TopBarBack from '@/components/topBar/TopBarBack';
 import { Button, ButtonIcon, ButtonText } from '@/components/ui/button';
 import { Divider } from '@/components/ui/divider';
-import { LoaderIcon, StarIcon } from '@/components/ui/icon';
+import { LoaderIcon } from '@/components/ui/icon';
 import { ScrollView } from '@/components/ui/scroll-view';
 import { Spinner } from '@/components/ui/spinner';
 import { Text } from '@/components/ui/text';
@@ -12,20 +12,27 @@ import {
   restoreAndApply,
   usePremiumState,
 } from '@/services/purchases/premiumStore';
-import { openStoreSubscriptions } from '@/services/purchases/storeSubscriptions';
+import { buildWebManagementUrl } from '@/services/purchases/webManagementUrl';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Platform } from 'react-native';
+import SubscriptionActions from './components/SubscriptionActions';
 
 const Abonnement = () => {
   const { t } = useTranslation();
   const router = useRouter();
-  const { isPremium, isLoading } = usePremiumState();
+  const {
+    isPremium,
+    isLoading,
+    managementUrl: sdkManagementUrl,
+  } = usePremiumState();
   // Sans clé RevenueCat, aucun achat, restore ni gestion n'est possible : les
   // entrées correspondantes sont masquées et le statut n'est pas « non abonné »
   // (il est simplement inconnu de l'app).
   const available = isPremiumAvailable();
+  // Portail web : managementURL du SDK, sinon variable d'environnement.
+  const managementUrl = buildWebManagementUrl(sdkManagementUrl);
   const [restoring, setRestoring] = useState(false);
 
   const restaurer = async () => {
@@ -83,23 +90,13 @@ const Abonnement = () => {
           {t('avantages_premium')}
         </Text>
         <Avantages />
-        {available && !isLoading ? (
-          isPremium ? (
-            Platform.OS !== 'web' && (
-              <Button onPress={openStoreSubscriptions}>
-                <ButtonIcon as={StarIcon} />
-                <ButtonText className="ml-2">
-                  {t('gerer_abonnement')}
-                </ButtonText>
-              </Button>
-            )
-          ) : (
-            <Button action="primary" onPress={() => router.push('/paywall')}>
-              <ButtonIcon as={StarIcon} />
-              <ButtonText className="ml-2">{t('passer_premium')}</ButtonText>
-            </Button>
-          )
-        ) : null}
+        <SubscriptionActions
+          available={available}
+          isLoading={isLoading}
+          isPremium={isPremium}
+          managementUrl={managementUrl}
+          onSubscribe={() => router.push('/paywall')}
+        />
       </VStack>
     </ScrollView>
   );

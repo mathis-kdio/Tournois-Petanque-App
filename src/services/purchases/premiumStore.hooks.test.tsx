@@ -30,7 +30,11 @@ describe('usePremiumState', () => {
     const { result } = await renderHook(() => usePremiumState());
 
     // Clé API présente : la première lecture n'est pas encore terminée.
-    expect(result.current).toEqual({ isPremium: false, isLoading: true });
+    expect(result.current).toEqual({
+      isPremium: false,
+      isLoading: true,
+      managementUrl: null,
+    });
 
     await act(async () => {
       applyCustomerInfo(activeInfo);
@@ -50,12 +54,20 @@ describe('usePremiumState', () => {
     await act(async () => {
       resetPremium();
     });
-    expect(result.current).toEqual({ isPremium: false, isLoading: true });
+    expect(result.current).toEqual({
+      isPremium: false,
+      isLoading: true,
+      managementUrl: null,
+    });
 
     await act(async () => {
       applyLoginCustomerInfo(activeInfo);
     });
-    expect(result.current).toEqual({ isPremium: true, isLoading: false });
+    expect(result.current).toEqual({
+      isPremium: true,
+      isLoading: false,
+      managementUrl: null,
+    });
   });
 
   it('referme le chargement quand le rattachement échoue', async () => {
@@ -69,6 +81,10 @@ describe('usePremiumState', () => {
     await act(async () => {
       settlePremiumLoading();
     });
-    expect(result.current).toEqual({ isPremium: false, isLoading: false });
+    expect(result.current).toEqual({
+      isPremium: false,
+      isLoading: false,
+      managementUrl: null,
+    });
   });
 });
