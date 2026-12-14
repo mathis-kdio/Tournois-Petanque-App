@@ -151,17 +151,24 @@ export function analyseEvent(
   const expirationFromEvent = toIso(event?.expiration_at_ms);
   const ent = event?.entitlements?.[PREMIUM_ENTITLEMENT];
 
-  if (ent) {
-    const isPremium = ent.is_active === true;
+  // `is_active` est optionnel dans le type et absent de certains payloads
+  // réels : ne conclure que s'il est explicitement présent. Sinon on retombe
+  // sur le mapping par type — un RENEWAL portant `entitlements` sans
+  // `is_active` ne doit pas révoquer un abonné qui paie.
+  if (typeof ent?.is_active === 'boolean') {
     return {
-      isPremium,
+      isPremium: ent.is_active,
       expiresAt: ent.expires_date ?? null,
       eventAt,
     };
   }
 
+  // L'entitlement peut porter la date d'expiration sans trancher l'activité :
+  // elle prime alors sur `expiration_at_ms`.
+  const expiresAt = ent?.expires_date ?? expirationFromEvent;
+
   if (ACTIVE_TYPES.has(type)) {
-    return { isPremium: true, expiresAt: expirationFromEvent, eventAt };
+    return { isPremium: true, expiresAt, eventAt };
   }
 
   if (REVOKE_TYPES.has(type)) {
@@ -169,7 +176,7 @@ export function analyseEvent(
     // la basculer ici supprimerait les 3 jours de grâce.
     return {
       isPremium: type === 'REFUND' ? false : undefined,
-      expiresAt: expirationFromEvent,
+      expiresAt,
       eventAt,
     };
   }

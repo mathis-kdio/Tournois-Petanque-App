@@ -176,6 +176,34 @@ describe('analyseEvent - priorité a entitlements', () => {
     });
   });
 
+  it('ne révoque pas un RENEWAL dont l entitlement n a pas is_active', () => {
+    // Payload réel sans is_active : le type doit reprendre la main, sinon
+    // chaque renouvellement retirerait le premium à un abonné qui paie.
+    const event: RevenueCatEvent = {
+      type: 'RENEWAL',
+      entitlement_ids: ['premium'],
+      entitlements: { premium: { expires_date: '2026-02-01T00:00:00Z' } },
+    };
+    expect(analyseEvent(event)).toEqual({
+      isPremium: true,
+      expiresAt: '2026-02-01T00:00:00Z',
+      eventAt: null,
+    });
+  });
+
+  it('retombe sur le type pour EXPIRATION sans is_active', () => {
+    const event: RevenueCatEvent = {
+      type: 'EXPIRATION',
+      entitlement_ids: ['premium'],
+      entitlements: { premium: { expires_date: '2026-02-01T00:00:00Z' } },
+    };
+    expect(analyseEvent(event)).toEqual({
+      isPremium: undefined,
+      expiresAt: '2026-02-01T00:00:00Z',
+      eventAt: null,
+    });
+  });
+
   it('remonte l horodatage de event en ISO', () => {
     const analysis = analyseEvent({
       type: 'RENEWAL',
