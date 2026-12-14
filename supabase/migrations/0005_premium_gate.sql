@@ -8,8 +8,10 @@
 -- propriétaire est conservée, l'accès exige en plus un abonnement.
 --
 -- ⚠ Ne pas appliquer avant validation complète de la chaîne RevenueCat (webhook
--- déployé + secret posé + un achat sandbox qui met is_premium à true) : sinon la
--- synchro de tous les utilisateurs non premium est coupée.
+-- déployé + secret posé + un achat SANDBOX sur un profil marqué `is_tester`,
+-- voir 0007, qui met `is_premium` à true) : sinon la synchro de tous les
+-- utilisateurs non premium est coupée. Un achat sandbox d'un compte non marqué
+-- est ignoré par le webhook, c'est volontaire.
 --
 -- Invariant (docs/plan-revenuecat.md § 0) : app_user_id = profiles.id = auth.uid().
 

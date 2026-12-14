@@ -115,6 +115,15 @@ function eventEntitlementIds(event: RevenueCatEvent): string[] {
   return event.entitlement_id ? [event.entitlement_id] : [];
 }
 
+/** Options d'analyse dépendant du compte visé. */
+export type EventOptions = {
+  /**
+   * Autorise un événement SANDBOX : réservé aux comptes marqués
+   * `profiles.is_tester` (migration 0007), le handler le vérifie en base.
+   */
+  allowSandbox?: boolean;
+};
+
 /**
  * Traduit un event en écriture de colonnes, ou en event à ignorer.
  *
@@ -122,14 +131,20 @@ function eventEntitlementIds(event: RevenueCatEvent): string[] {
  */
 export function analyseEvent(
   event: RevenueCatEvent | undefined,
+  options: EventOptions = {},
 ): EventAnalysis {
   // Garde d'environnement, avant tout le reste : un achat sandbox (recette
-  // TestFlight, testeurs internes) ne doit jamais accorder le premium réel. Le
-  // champ est absent des payloads de test : la garde est alors inerte, et un
-  // payload réel qui l'omettrait est traité comme la production (comportement
-  // antérieur).
+  // TestFlight, testeurs internes) ne doit jamais accorder le premium réel.
+  // Seule exception : un compte explicitement marqué comme testeur, pour qui
+  // le statut sandbox est justement ce qu'on veut valider. Le champ est absent
+  // des payloads de test : la garde est alors inerte, et un payload réel qui
+  // l'omettrait est traité comme la production (comportement antérieur).
   if (event?.environment && event.environment !== 'PRODUCTION') {
-    return { skipped: 'environment ' + event.environment };
+    const sandboxAllowed =
+      options.allowSandbox === true && event.environment === 'SANDBOX';
+    if (!sandboxAllowed) {
+      return { skipped: 'environment ' + event.environment };
+    }
   }
 
   const eventAt = toIso(event?.event_timestamp_ms) ?? null;

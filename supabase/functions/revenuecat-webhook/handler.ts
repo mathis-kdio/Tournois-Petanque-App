@@ -31,6 +31,8 @@ export interface WebhookDeps {
   getSecret: () => string | undefined;
   /** Appel de la RPC d'écriture. */
   applyEvent: (params: ApplyEventParams) => Promise<ApplyEventResult>;
+  /** Vrai si le profil est marqué compte de test (`profiles.is_tester`). */
+  isTester: (appUserId: string) => Promise<boolean>;
 }
 
 function json(body: unknown, status = 200): Response {
@@ -169,7 +171,19 @@ export function createHandler(
       return json({ received: true, type, skipped: 'non-uuid app_user_id' });
     }
 
-    const analysis = analyseEvent(event);
+    // Un événement SANDBOX n'est appliqué qu'aux comptes de test explicitement
+    // marqués : un statut de recette ne doit pas ouvrir le premium réel. Une
+    // lecture en échec reste fail-closed (sandbox refusé).
+    let allowSandbox = false;
+    if (event.environment === 'SANDBOX') {
+      try {
+        allowSandbox = await deps.isTester(appUserId);
+      } catch (err) {
+        console.error('[revenuecat-webhook] is_tester illisible', err);
+      }
+    }
+
+    const analysis = analyseEvent(event, { allowSandbox });
     if (isIgnored(analysis)) {
       // Un event TEST authentifié arrive ici (type inconnu) : le 200 suffit à
       // confirmer au dashboard que le secret est bien celui configuré.

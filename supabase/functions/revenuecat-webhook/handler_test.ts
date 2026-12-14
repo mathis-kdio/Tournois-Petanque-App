@@ -33,6 +33,7 @@ function makeHandler(overrides: Partial<WebhookDeps> = {}) {
       calls.push(params);
       return Promise.resolve({ data: 'applied', error: null });
     },
+    isTester: () => Promise.resolve(false),
     ...overrides,
   });
   return { handle, calls };
@@ -206,4 +207,42 @@ Deno.test('répond 200 avec applied true pour un event appliqué', async () => {
   const body = await res.json();
   assertEquals(body.outcome, 'applied');
   assertEquals(body.applied, true);
+});
+
+const SANDBOX_RENEWAL = JSON.stringify({
+  event: {
+    type: 'RENEWAL',
+    app_user_id: '11111111-1111-1111-1111-111111111111',
+    entitlement_ids: ['premium'],
+    environment: 'SANDBOX',
+  },
+});
+
+Deno.test('ignore un SANDBOX pour un compte non testeur', async () => {
+  const { handle, calls } = makeHandler();
+  const res = await handle(post(SANDBOX_RENEWAL));
+  assertEquals(res.status, 200);
+  const body = await res.json();
+  assertEquals(body.skipped, 'environment SANDBOX');
+  assertEquals(calls.length, 0);
+});
+
+Deno.test('applique un SANDBOX pour un compte testeur', async () => {
+  const { handle, calls } = makeHandler({
+    isTester: () => Promise.resolve(true),
+  });
+  const res = await handle(post(SANDBOX_RENEWAL));
+  assertEquals(res.status, 200);
+  assertEquals(calls.length, 1);
+});
+
+Deno.test('refuse SANDBOX si la lecture is_tester échoue', async () => {
+  const { handle, calls } = makeHandler({
+    isTester: () => Promise.reject(new Error('db down')),
+  });
+  const res = await handle(post(SANDBOX_RENEWAL));
+  assertEquals(res.status, 200);
+  const body = await res.json();
+  assertEquals(body.skipped, 'environment SANDBOX');
+  assertEquals(calls.length, 0);
 });

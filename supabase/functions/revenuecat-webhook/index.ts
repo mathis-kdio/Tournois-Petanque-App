@@ -37,6 +37,19 @@ const handle = createHandler({
       error: error ? { message: error.message } : null,
     };
   },
+  // Seul un compte explicitement marqué en base peut recevoir un statut
+  // sandbox (migration 0007) ; la colonne est protégée par le trigger.
+  isTester: async (appUserId) => {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('is_tester')
+      .eq('id', appUserId)
+      .maybeSingle();
+    if (error) {
+      throw error;
+    }
+    return data?.is_tester === true;
+  },
 });
 
 // `Deno.serve` est le serveur HTTP natif du runtime : plus besoin d'importer

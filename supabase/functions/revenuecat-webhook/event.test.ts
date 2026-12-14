@@ -145,6 +145,25 @@ describe('analyseEvent - environnement', () => {
       granted,
     );
   });
+
+  it('applique un SANDBOX pour un compte de test autorisé', () => {
+    // `allowSandbox` vient du handler, après lecture de profiles.is_tester.
+    expect(
+      analyseEvent(
+        { ...premiumEvent, environment: 'SANDBOX' },
+        { allowSandbox: true },
+      ),
+    ).toEqual(granted);
+  });
+
+  it("ne lève la garde que pour SANDBOX, pas pour un autre environnement", () => {
+    expect(
+      analyseEvent(
+        { ...premiumEvent, environment: 'STAGING' },
+        { allowSandbox: true },
+      ),
+    ).toEqual({ skipped: 'environment STAGING' });
+  });
 });
 
 describe('analyseEvent - priorité a entitlements', () => {
