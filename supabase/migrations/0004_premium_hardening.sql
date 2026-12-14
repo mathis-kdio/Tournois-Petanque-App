@@ -22,7 +22,10 @@ REVOKE UPDATE, INSERT ON public.profiles FROM authenticated;
 REVOKE UPDATE, INSERT ON public.profiles FROM anon;
 
 -- 2. Défense en profondeur : même si une policy ou un privilège était
---    réintroduit par erreur, un update portant un JWT ne touche pas au premium.
+--    réintroduit par erreur, un insert ou un update portant un JWT ne touche
+--    pas au premium. L'INSERT est couvert aussi : les privilèges révoqués sont
+--    la seule barrière aujourd'hui, or une policy ajoutée plus tard rouvrirait
+--    la porte sans que ce trigger s'y oppose.
 CREATE OR REPLACE FUNCTION public.protect_premium_columns()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -31,10 +34,19 @@ AS $$
 BEGIN
   -- auth.uid() est NULL pour service_role / postgres (webhook, migrations).
   IF auth.uid() IS NOT NULL THEN
-    NEW.is_premium := OLD.is_premium;
-    NEW.premium_expires_at := OLD.premium_expires_at;
-    NEW.revenuecat_app_user_id := OLD.revenuecat_app_user_id;
-    NEW.premium_event_at := OLD.premium_event_at;
+    IF TG_OP = 'INSERT' THEN
+      -- Un client ne peut pas se créer premium : les colonnes repartent des
+      -- valeurs par défaut, quel que soit le payload.
+      NEW.is_premium := false;
+      NEW.premium_expires_at := NULL;
+      NEW.revenuecat_app_user_id := NULL;
+      NEW.premium_event_at := NULL;
+    ELSE
+      NEW.is_premium := OLD.is_premium;
+      NEW.premium_expires_at := OLD.premium_expires_at;
+      NEW.revenuecat_app_user_id := OLD.revenuecat_app_user_id;
+      NEW.premium_event_at := OLD.premium_event_at;
+    END IF;
   END IF;
   RETURN NEW;
 END;
@@ -44,7 +56,7 @@ REVOKE ALL ON FUNCTION public.protect_premium_columns() FROM PUBLIC, anon, authe
 
 DROP TRIGGER IF EXISTS protect_premium_columns ON public.profiles;
 CREATE TRIGGER protect_premium_columns
-  BEFORE UPDATE ON public.profiles
+  BEFORE INSERT OR UPDATE ON public.profiles
   FOR EACH ROW EXECUTE FUNCTION public.protect_premium_columns();
 
 -- 3. RPC du webhook. p_is_premium NULL = ne pas modifier ; un événement plus
