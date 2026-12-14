@@ -15,6 +15,10 @@ const AutoSyncToggle = () => {
   // Ligne verrouillée : le press ouvre le paywall ; sinon il bascule le réglage.
   // Pendant le chargement du statut premium on ne verrouille pas : le cadenas
   // serait trompeur. La ligne reste inerte (canToggle faux, sans hint premium).
+  //
+  // Un seul chemin de bascule : le conteneur. L'interrupteur est présentationnel
+  // (`pointerEvents="none"`) — deux gestionnaires déclenchaient la bascule deux
+  // fois, et celui de l'interrupteur contournait la garde premium.
   const locked = !isPremium && !isPremiumLoading;
   const canToggle = !locked && !isLoading;
 
@@ -59,9 +63,9 @@ const AutoSyncToggle = () => {
         </HStack>
         <StyledSwitch
           value={!locked && enabled === true}
-          onValueChange={toggle}
           disabled={!canToggle}
           accessible={false}
+          pointerEvents="none"
           thumbColor={'#ffffff'}
           ios_backgroundColor={'#ffffff'}
           trackColorclassName="bg-custom-dark-blue"
