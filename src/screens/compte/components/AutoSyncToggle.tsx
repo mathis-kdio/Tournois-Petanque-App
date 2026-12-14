@@ -63,7 +63,6 @@ const AutoSyncToggle = () => {
           disabled={!canToggle}
           accessible={false}
           thumbColor={'#ffffff'}
-          activeThumbColor={'#ffffff'}
           ios_backgroundColor={'#ffffff'}
           trackColorclassName="bg-custom-dark-blue"
         />
