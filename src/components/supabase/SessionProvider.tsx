@@ -20,8 +20,14 @@ import {
   useState,
 } from 'react';
 
-/** Sentinelle : aucune session n'a encore été traitée (distinct de `null`). */
-const UNSET = 'unset' as const;
+/**
+ * Sentinelle : aucune session n'a encore été traitée (distinct de `null`).
+ *
+ * Un symbole, pas une chaîne : `typeof previous === 'string'` doit rester vrai
+ * pour les seuls identifiants, sinon le démarrage sans session déclenchait un
+ * `logOut` que le commentaire de `linkRevenueCat` exclut.
+ */
+const UNSET = Symbol('unset');
 type LinkedId = string | null | typeof UNSET;
 
 interface LinkParams {
