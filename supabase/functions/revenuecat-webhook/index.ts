@@ -43,10 +43,59 @@ const UUID_RE =
  * Taille maximale acceptée pour un payload RevenueCat (garde-fou).
  *
  * Vérifiée deux fois : sur `content-length` (rejet rapide, avant toute lecture)
- * puis sur les octets réellement lus, car un corps `Transfer-Encoding: chunked`
+ * puis pendant la lecture du flux, car un corps `Transfer-Encoding: chunked`
  * n'a pas de `content-length` — la pré-garde seule serait contournable.
  */
 const MAX_BODY_BYTES = 64_000;
+
+/**
+ * Lit le corps en flux et s'arrête dès que la limite est franchie.
+ *
+ * `req.arrayBuffer()` allouait l'intégralité du corps avant le contrôle de
+ * taille : une requête chunked sans `content-length` faisait donc allouer une
+ * mémoire non bornée. Ici, le flux est annulé dès le dépassement. `null`
+ * signifie « corps trop volumineux ».
+ */
+async function readBoundedBody(
+  req: Request,
+  maxBytes: number,
+): Promise<Uint8Array | null> {
+  const body = req.body;
+  if (!body) {
+    return new Uint8Array(0);
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (!value) {
+        continue;
+      }
+      total += value.byteLength;
+      if (total > maxBytes) {
+        // Annule le flux : inutile de lire la suite d'un corps qu'on refuse.
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const buf = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    buf.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return buf;
+}
 
 /** Corps accepté : payload v2 (`{ event }`) ou v1 (l'event à la racine). */
 type WebhookBody = RevenueCatEvent & { event?: RevenueCatEvent };
@@ -75,8 +124,8 @@ export async function handle(req: Request): Promise<Response> {
   // La pré-garde `content-length` ci-dessus ne borne que ce que le client
   // annonce. On borne donc la lecture réelle, puis on parse depuis ce buffer :
   // le corps n'est lu qu'une fois.
-  const buf = new Uint8Array(await req.arrayBuffer());
-  if (buf.byteLength > MAX_BODY_BYTES) {
+  const buf = await readBoundedBody(req, MAX_BODY_BYTES);
+  if (!buf) {
     return json({ error: 'payload too large' }, 413);
   }
 
