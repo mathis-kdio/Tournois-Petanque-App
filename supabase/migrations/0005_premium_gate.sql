@@ -50,6 +50,13 @@ GRANT EXECUTE ON FUNCTION public.is_premium() TO authenticated;
 -- `profiles` est exclue : un utilisateur sans abonnement doit pouvoir gérer son
 -- compte et s'abonner. `delete_own_account()` est SECURITY DEFINER, non affectée.
 --
+-- ⚠ Conséquence de `FOR ALL` : la policy s'applique aussi aux DELETE. Un
+-- utilisateur non abonné ne peut donc plus supprimer ses propres lignes des 9
+-- tables (il ne les voit déjà plus). Sans effet aujourd'hui — les suppressions
+-- passent par des tombstones en UPDATE et par `delete_own_account()` en
+-- SECURITY DEFINER — mais toute purge côté client ajoutée plus tard doit
+-- passer par un UPDATE de tombstone ou une RPC, jamais par un DELETE direct.
+--
 -- `(SELECT public.is_premium())` = InitPlan : évalué une fois par requête, pas
 -- une fois par ligne (sans quoi la synchro s'effondre sur de gros volumes).
 DO $$
