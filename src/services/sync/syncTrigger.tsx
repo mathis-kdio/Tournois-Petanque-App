@@ -49,11 +49,10 @@ import {
   syncCycle,
   updateClockOffset,
 } from '@/services/sync/syncEngine';
+import { SyncRefreshContext } from '@/services/sync/syncRefresh';
 import NetInfo from '@react-native-community/netinfo';
 
 import {
-  createContext,
-  use,
   useCallback,
   useEffect,
   useMemo,
@@ -72,30 +71,8 @@ const PUSH_RETRY_MS = 1_000; // retry si un cycle tourne au moment du push
 const PUSH_RETRY_MAX = 10;
 
 // ─── Contexte pull-to-refresh ────────────────────────────────────────────────
-
-export interface SyncRefreshContextValue {
-  /** Lance un cycle complet (pull + push) à la demande de l'utilisateur. */
-  refresh: () => Promise<void>;
-  /** Un cycle de synchro est en cours (automatique ou manuel). */
-  isSyncing: boolean;
-}
-
-const SyncRefreshContext = createContext<SyncRefreshContextValue | null>(null);
-
-/**
- * Accès au pull-to-refresh manuel depuis les écrans de liste.
- * Hors provider (tests), retourne des no-op.
- */
-export function useSyncRefresh(): SyncRefreshContextValue {
-  return (
-    use(SyncRefreshContext) ?? {
-      refresh: async () => {
-        /**/
-      },
-      isSyncing: false,
-    }
-  );
-}
+// Le contexte vit dans `syncRefresh` : les écrans de liste n'ont pas à importer
+// le module de déclenchement (dialogues, réseau, cycle de vie).
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 

@@ -1,6 +1,6 @@
 import { Toast, ToastTitle, useToast } from '@/components/ui/toast';
 import { usePremiumGate } from '@/services/purchases/premiumGate';
-import { useSyncRefresh } from '@/services/sync/syncTrigger';
+import { useSyncRefresh } from '@/services/sync/syncRefresh';
 import NetInfo from '@react-native-community/netinfo';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';

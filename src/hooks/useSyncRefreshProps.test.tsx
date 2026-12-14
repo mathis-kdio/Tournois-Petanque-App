@@ -15,7 +15,7 @@ jest.mock('@/components/ui/toast', () => ({
   ToastTitle: ({ children }: any) => children,
 }));
 
-jest.mock('@/services/sync/syncTrigger', () => ({
+jest.mock('@/services/sync/syncRefresh', () => ({
   useSyncRefresh: () => ({ refresh: mockRefresh, isSyncing: false }),
 }));
 
@@ -26,6 +26,15 @@ jest.mock('@/services/purchases/premiumStore', () => ({
   usePremiumState: () => ({
     isPremium: mockIsPremium,
     isLoading: mockIsLoading,
+  }),
+}));
+
+// `useManualRefresh` passe par la règle centralisée : la mocker évite de
+// charger `autoSyncSetting` (AsyncStorage natif) dans ce test d'UI.
+jest.mock('@/services/purchases/premiumGate', () => ({
+  usePremiumGate: () => ({
+    state: mockIsPremium ? 'granted' : 'denied',
+    guard: () => mockIsPremium,
   }),
 }));
 
