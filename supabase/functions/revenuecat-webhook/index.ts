@@ -3,7 +3,8 @@
 //
 // Secret : REVENUECAT_WEBHOOK_SECRET (supabase secrets set) doit être reporté
 // dans RevenueCat comme header `Authorization: Bearer <valeur>`. Sans secret,
-// seuls les events TEST (sans écriture) sont acceptés, tout le reste est refusé.
+// plus rien n'est accepté : la fonction répond 401 comme à un secret erroné,
+// sans révéler lequel des deux cas s'applique.
 //
 // Invariant amont (docs/plan-revenuecat.md § 0) : les achats sont toujours faits
 // par un compte connecté, donc app_user_id = profiles.id = auth.users.id.
@@ -57,16 +58,16 @@ export async function handle(req: Request): Promise<Response> {
 
   // Authentification AVANT de parser le corps : la fonction est publiquement
   // joignable (`verify_jwt = false`), inutile de lui faire allouer un payload
-  // anonyme.
+  // anonyme. Un secret absent et un secret erroné donnent la même réponse :
+  // distinguer les deux laissait un appelant anonyme déduire la configuration.
   const secret = Deno.env.get('REVENUECAT_WEBHOOK_SECRET');
   const contentLength = Number(req.headers.get('content-length') ?? '0');
   if (contentLength > MAX_BODY_BYTES) {
     return json({ error: 'payload too large' }, 413);
   }
-  const expectedAuth = `Bearer ${secret ?? ''}`;
   if (
-    secret &&
-    !timingSafeEqual(req.headers.get('authorization') ?? '', expectedAuth)
+    !secret ||
+    !timingSafeEqual(req.headers.get('authorization') ?? '', `Bearer ${secret}`)
   ) {
     return json({ error: 'unauthorized' }, 401);
   }
@@ -91,27 +92,9 @@ export async function handle(req: Request): Promise<Response> {
   const type: string | undefined = event?.type;
   const appUserId: string | undefined = event?.app_user_id;
 
-  // L'event TEST du dashboard reste accepté sans secret (aucune écriture) pour
-  // pouvoir valider la connectivité.
-  if (!secret) {
-    if (type === 'TEST') {
-      console.warn(
-        '[revenuecat-webhook] REVENUECAT_WEBHOOK_SECRET absent ou vide : event de test accepté',
-      );
-      return json({
-        received: true,
-        type,
-        skipped: 'test event',
-        secretConfigured: false,
-      });
-    }
-    console.error('[revenuecat-webhook] REVENUECAT_WEBHOOK_SECRET manquant');
-    return json({ error: 'webhook secret not configured' }, 500);
-  }
-
   // Payload authentifié mais inexploitable : répondre 200 le ferait perdre,
   // RevenueCat ne rejouant pas un 2xx. Le 400 est assumé — un retry vaut mieux
-  // qu'un octroi perdu ; l'event TEST explicite, lui, sort plus haut.
+  // qu'un octroi perdu.
   if (!type || !appUserId) {
     return json({ error: 'missing fields' }, 400);
   }
@@ -125,15 +108,10 @@ export async function handle(req: Request): Promise<Response> {
 
   const analysis = analyseEvent(event);
   if (isIgnored(analysis)) {
-    return json({
-      received: true,
-      type,
-      skipped: analysis.skipped,
-      // Diagnostic du bouton « Send test event » : confirme que le secret est
-      // vu. `!!secret` serait toujours vrai ici, le cas sans secret sortant plus
-      // haut ; on n'annonce donc le diagnostic que là où il renseigne.
-      ...(type === 'TEST' ? { secretConfigured: true } : {}),
-    });
+    // Un event TEST authentifié arrive ici (type inconnu) : le 200 suffit à
+    // confirmer au dashboard que le secret est bien celui configuré. Aucun
+    // diagnostic supplémentaire n'est renvoyé, il n'apprendrait rien de plus.
+    return json({ received: true, type, skipped: analysis.skipped });
   }
 
   const { isPremium, expiresAt, eventAt } = analysis;
