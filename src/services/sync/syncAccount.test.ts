@@ -22,6 +22,7 @@ import {
   deleteAccountAndPurge,
   forceLogoutAndPurge,
   logoutAndPurge,
+  OutboxNotEmptyError,
   prepareLoginSync,
 } from './syncAccount';
 
@@ -329,6 +330,10 @@ describe('syncAccount', () => {
       await expect(logoutAndPurge(USER_ID)).rejects.toThrow(
         'Logout bloqué : 36 ligne(s) non synchronisée(s).',
       );
+      // Erreur typée : l'UI ne dépend pas du texte du message.
+      await expect(logoutAndPurge(USER_ID)).rejects.toBeInstanceOf(
+        OutboxNotEmptyError,
+      );
 
       expect(mockDb.delete).not.toHaveBeenCalled();
       expect(mockSignOut).not.toHaveBeenCalled();
@@ -374,6 +379,9 @@ describe('syncAccount', () => {
 
       await expect(deleteAccountAndPurge(USER_ID)).rejects.toThrow(
         'Suppression bloquée : 18 ligne(s) non synchronisée(s).',
+      );
+      await expect(deleteAccountAndPurge(USER_ID)).rejects.toBeInstanceOf(
+        OutboxNotEmptyError,
       );
 
       expect(mockRpc).not.toHaveBeenCalled();

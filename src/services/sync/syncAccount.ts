@@ -262,6 +262,24 @@ export interface LogoutCheck {
   unsyncedCount: number;
 }
 
+/**
+ * L'outbox locale n'est pas vide : l'action demandée détruirait des données
+ * non synchronisées.
+ *
+ * Erreur typée, et non un préfixe de message : l'UI propose la suppression
+ * forcée en la reconnaissant, donc une reformulation du texte ne doit pas
+ * pouvoir casser ce parcours (revue #10).
+ */
+export class OutboxNotEmptyError extends Error {
+  constructor(
+    message: string,
+    readonly unsyncedCount: number,
+  ) {
+    super(message);
+    this.name = 'OutboxNotEmptyError';
+  }
+}
+
 /** Vérifie si le logout est sûr (outbox vide). */
 export async function checkLogout(): Promise<LogoutCheck> {
   const unsyncedCount = await countUnsynced();
@@ -279,8 +297,9 @@ export async function checkLogout(): Promise<LogoutCheck> {
 export async function logoutAndPurge(userId: string): Promise<void> {
   const unsyncedCount = await countUnsynced();
   if (unsyncedCount > 0) {
-    throw new Error(
+    throw new OutboxNotEmptyError(
       `Logout bloqué : ${unsyncedCount} ligne(s) non synchronisée(s).`,
+      unsyncedCount,
     );
   }
   await purgeLocalData('logout_purge', userId);
@@ -326,8 +345,9 @@ export async function deleteAccountAndPurge(
   if (!opts?.force) {
     const unsyncedCount = await countUnsynced();
     if (unsyncedCount > 0) {
-      throw new Error(
+      throw new OutboxNotEmptyError(
         `Suppression bloquée : ${unsyncedCount} ligne(s) non synchronisée(s).`,
+        unsyncedCount,
       );
     }
   }

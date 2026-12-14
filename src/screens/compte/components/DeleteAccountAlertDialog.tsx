@@ -19,7 +19,10 @@ import { CloseIcon, Icon } from '@/components/ui/icon';
 import { Input, InputField } from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
-import { deleteAccountAndPurge } from '@/services/sync/syncAccount';
+import {
+  deleteAccountAndPurge,
+  OutboxNotEmptyError,
+} from '@/services/sync/syncAccount';
 import { syncCycle } from '@/services/sync/syncEngine';
 import { supabaseClient } from '@/utils/supabase';
 import { useRouter } from 'expo-router';
@@ -35,9 +38,6 @@ export interface Props {
 
 const getErrorMessage = (err: unknown): string =>
   err instanceof Error ? err.message : String(err);
-
-/** Préfixe de l'erreur levée par deleteAccountAndPurge quand l'outbox n'est pas vide. */
-const SUPPRESSION_BLOQUEE = 'Suppression bloquée';
 
 const DeleteAccountAlertDialog: React.FC<Props> = ({
   deleteAccountOpen,
@@ -71,7 +71,7 @@ const DeleteAccountAlertDialog: React.FC<Props> = ({
       await deleteAccountAndPurge(userId, force ? { force: true } : undefined);
       router.navigate('.');
     } catch (err) {
-      if (!force && getErrorMessage(err).startsWith(SUPPRESSION_BLOQUEE)) {
+      if (!force && err instanceof OutboxNotEmptyError) {
         proposerSuppressionForcee(userId);
         return;
       }
