@@ -387,13 +387,19 @@ export function useSyncTrigger() {
 
     adoptionPromptRef.current = null;
     setAdoptionPrompt(null);
+    setRecoveredCount(0);
     setRecovering(true);
+
+    // Le compteur de l'overlay est alimenté par le pull d'adoption, comme par
+    // le cycle normal : sans cela il restait à 0 pendant la récupération la
+    // plus longue de l'application, juste après une purge.
+    const onProgress = (received: number) => setRecoveredCount(received);
 
     try {
       if (choice === 'merge') {
-        await adoptMerge(prompt.userId);
+        await adoptMerge(prompt.userId, { onProgress });
       } else {
-        await adoptReplace(prompt.userId);
+        await adoptReplace(prompt.userId, { onProgress });
       }
     } catch (err) {
       console.warn('[sync] adoption échouée:', err);

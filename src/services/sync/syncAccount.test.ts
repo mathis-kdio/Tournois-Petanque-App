@@ -306,6 +306,20 @@ describe('syncAccount', () => {
         expect.stringContaining('login_replace_purge'),
       );
     });
+
+    it('traverse la progression du pull vers l overlay de récupération', async () => {
+      // Une ligne distante suffit : `onProgress` est appelé en phase de fetch,
+      // avant toute application locale.
+      mockSelectRemoteRange.mockResolvedValue({
+        data: [{ id: 'row-1', server_updated_at: new Date().toISOString() }],
+        error: null,
+      });
+      const onProgress = jest.fn();
+
+      await adoptReplace(USER_ID, { onProgress });
+
+      expect(onProgress).toHaveBeenCalledWith(1);
+    });
   });
 
   describe('logoutAndPurge', () => {

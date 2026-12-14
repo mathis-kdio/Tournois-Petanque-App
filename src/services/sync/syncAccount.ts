@@ -238,19 +238,31 @@ async function remoteAccountHasData(): Promise<boolean> {
   return results.some(Boolean);
 }
 
+/** Options communes aux deux chemins d'adoption (overlay de récupération). */
+export interface AdoptionOptions {
+  /** Nombre de lignes reçues, mis à jour à chaque page du pull. */
+  onProgress?: (received: number) => void;
+}
+
 /** Choix « conserver les données locales et fusionner » : cycle complet. */
-export async function adoptMerge(userId: string) {
+export async function adoptMerge(
+  userId: string,
+  options: AdoptionOptions = {},
+) {
   await setAdoptionPending(false);
   await setLocalDataOwner(userId);
-  return syncCycle({ userId });
+  return syncCycle({ userId, onProgress: options.onProgress });
 }
 
 /** Choix « remplacer par les données du compte » : purge puis pull complet. */
-export async function adoptReplace(userId: string) {
+export async function adoptReplace(
+  userId: string,
+  options: AdoptionOptions = {},
+) {
   await setAdoptionPending(false);
   await purgeLocalData('login_replace_purge', userId);
   await setLocalDataOwner(userId);
-  return pull({ userId });
+  return pull({ userId, onProgress: options.onProgress });
 }
 
 // ─── Logout : purge locale conditionnelle ─────────────────────────────
