@@ -68,7 +68,14 @@ const Abonnement = () => {
         {available && (
           <Button onPress={restaurer} isDisabled={restoring}>
             <ButtonIcon as={LoaderIcon} />
-            <ButtonText className="ml-2">{t('restaurer_achats')}</ButtonText>
+            <ButtonText className="ml-2">
+              {/* Sur web il n'y a rien à restaurer : le bouton relit le statut
+                  du compte. Le libellé natif (exigence App Store) ne convient
+                  donc pas. */}
+              {Platform.OS === 'web'
+                ? t('verifier_abonnement')
+                : t('restaurer_achats')}
+            </ButtonText>
           </Button>
         )}
         <Divider />
