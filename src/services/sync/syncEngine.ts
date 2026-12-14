@@ -255,7 +255,11 @@ function isPremiumRequiredError(err: unknown): boolean {
  * `undefined` = indéterminé (réseau, migration 0005 non appliquée) :
  * l'appelant garde le comportement d'avant.
  */
-async function isServerPremiumActive(): Promise<boolean | undefined> {
+/**
+ * Statut premium lu sur le serveur (RPC `is_premium`, seule autorité de la RLS).
+ * `undefined` = indéterminé (RPC absente, hors ligne, réponse inattendue).
+ */
+export async function isServerPremiumActive(): Promise<boolean | undefined> {
   try {
     const { data, error } = await supabaseClient.rpc('is_premium');
     // RPC absente (0005 non appliquée) ou réponse vide : indéterminé.

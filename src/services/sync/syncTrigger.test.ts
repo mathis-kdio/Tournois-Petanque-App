@@ -2,9 +2,14 @@ import { act, renderHook } from '@testing-library/react-native';
 
 import { onSyncWrite } from '@/db/sync/writeBus';
 import { canRunSync } from '@/services/purchases/premiumGate';
-import { refreshPremium } from '@/services/purchases/premiumStore';
+import { applyServerPremium } from '@/services/purchases/premiumStore';
 import { prepareLoginSync } from '@/services/sync/syncAccount';
-import { push, syncCycle, updateClockOffset } from '@/services/sync/syncEngine';
+import {
+  isServerPremiumActive,
+  push,
+  syncCycle,
+  updateClockOffset,
+} from '@/services/sync/syncEngine';
 import NetInfo from '@react-native-community/netinfo';
 
 import { useSyncTrigger } from './syncTrigger';
@@ -32,7 +37,7 @@ jest.mock('@/services/purchases/premiumGate', () => ({
 }));
 
 jest.mock('@/services/purchases/premiumStore', () => ({
-  refreshPremium: jest.fn(),
+  applyServerPremium: jest.fn(),
   usePremiumState: () => ({ isPremium: mockIsPremium, isLoading: false }),
 }));
 
@@ -44,6 +49,7 @@ jest.mock('@/services/sync/syncAccount', () => ({
 }));
 
 jest.mock('@/services/sync/syncEngine', () => ({
+  isServerPremiumActive: jest.fn(),
   isSyncRunning: jest.fn(),
   push: jest.fn(),
   syncCycle: jest.fn(),
@@ -68,13 +74,17 @@ jest.mock('@/services/sync/components/AdoptionDialog', () => ({
 jest.mock('@/services/sync/components/RecoveringOverlay', () => ({
   RecoveringOverlay: () => null,
 }));
+jest.mock('@/services/sync/components/ServerPremiumRefusedToast', () => ({
+  ServerPremiumRefusedToast: () => null,
+}));
 
 const prepareLoginSyncMock = prepareLoginSync as jest.Mock;
 const syncCycleMock = syncCycle as jest.Mock;
 const pushMock = push as jest.Mock;
 const canRunSyncMock = canRunSync as jest.Mock;
 const updateClockOffsetMock = updateClockOffset as jest.Mock;
-const refreshPremiumMock = refreshPremium as jest.Mock;
+const applyServerPremiumMock = applyServerPremium as jest.Mock;
+const isServerPremiumActiveMock = isServerPremiumActive as jest.Mock;
 const onSyncWriteMock = onSyncWrite as jest.Mock;
 const netInfoFetchMock = NetInfo.fetch as jest.Mock;
 
@@ -118,7 +128,8 @@ beforeEach(() => {
   pushMock.mockResolvedValue({ pushed: 0, errors: [] });
   canRunSyncMock.mockImplementation(async () => mockIsPremium);
   updateClockOffsetMock.mockResolvedValue(undefined);
-  refreshPremiumMock.mockResolvedValue(undefined);
+  applyServerPremiumMock.mockReturnValue(undefined);
+  isServerPremiumActiveMock.mockResolvedValue(undefined);
   netInfoFetchMock.mockResolvedValue({
     isConnected: true,
     isInternetReachable: true,
@@ -227,14 +238,29 @@ describe('useSyncTrigger', () => {
     expect(result.current.accountDeleted).toBe(false);
   });
 
-  it('refus premium côté serveur : refreshPremium est appelé pour réaligner l’état local (P3)', async () => {
+  it('refus premium côté serveur : l’état local est aligné sur is_premium()', async () => {
     mockIsPremium = true;
     syncCycleMock.mockResolvedValue({ ...CLEAN_CYCLE, premiumRequired: true });
+    isServerPremiumActiveMock.mockResolvedValue(false);
 
-    await mountTrigger();
+    const { result } = await mountTrigger();
 
     expect(syncCycleMock).toHaveBeenCalledTimes(1);
-    expect(refreshPremiumMock).toHaveBeenCalledTimes(1);
+    expect(applyServerPremiumMock).toHaveBeenCalledWith(false);
+    // Le refus est signalé (compteur consommé par le toast).
+    expect(result.current.premiumRefusals).toBe(1);
+  });
+
+  it('refus premium sans désaccord serveur : l’état local n’est pas touché', async () => {
+    // RPC indisponible (0005 non appliquée, hors ligne) : on ne conclut pas.
+    mockIsPremium = true;
+    syncCycleMock.mockResolvedValue({ ...CLEAN_CYCLE, premiumRequired: true });
+    isServerPremiumActiveMock.mockResolvedValue(undefined);
+
+    const { result } = await mountTrigger();
+
+    expect(applyServerPremiumMock).not.toHaveBeenCalled();
+    expect(result.current.premiumRefusals).toBe(0);
   });
 
   it('une écriture locale déclenche un push debouncé pour le compte courant', async () => {

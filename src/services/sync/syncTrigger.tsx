@@ -26,12 +26,14 @@ import { useAuth } from '@/components/supabase/SessionProvider';
 import { onSyncWrite } from '@/db/sync/writeBus';
 import { canRunSync } from '@/services/purchases/premiumGate';
 import {
+  applyServerPremium,
   refreshPremium,
   usePremiumState,
 } from '@/services/purchases/premiumStore';
 import { AccountDeletedDialog } from '@/services/sync/components/AccountDeletedDialog';
 import { AdoptionDialog } from '@/services/sync/components/AdoptionDialog';
 import { RecoveringOverlay } from '@/services/sync/components/RecoveringOverlay';
+import { ServerPremiumRefusedToast } from '@/services/sync/components/ServerPremiumRefusedToast';
 import type { AdoptionPrompt } from '@/services/sync/components/types';
 import {
   adoptMerge,
@@ -41,6 +43,7 @@ import {
   type LoginSyncPlan,
 } from '@/services/sync/syncAccount';
 import {
+  isServerPremiumActive,
   isSyncRunning,
   push,
   syncCycle,
@@ -133,6 +136,11 @@ export function useSyncTrigger() {
   const [recoveredCount, setRecoveredCount] = useState(0);
   const [accountDeleted, setAccountDeleted] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  /**
+   * Compteur de refus serveur avec désaccord d'état : chaque incrément déclenche
+   * un toast explicatif (voir `ServerPremiumRefusedToast`).
+   */
+  const [premiumRefusals, setPremiumRefusals] = useState(0);
 
   /**
    * Met à jour `isRecovering` et son ref miroir d'un seul geste : l'état pilote
@@ -200,13 +208,26 @@ export function useSyncTrigger() {
           // Le serveur a refusé le cycle faute d'abonnement (policy RLS sur le
           // push, ou pull vide avec is_premium() = false). L'état local peut
           // encore afficher Premium — achat expiré depuis un autre appareil,
-          // webhook RevenueCat en retard — on le réaligne sur le serveur pour
-          // que l'UI repasse en verrouillé. lastSyncRef reste inchangé : le
-          // cycle a des erreurs, il doit être rejoué au prochain déclencheur.
-          console.warn(
-            '[sync] abonnement Premium requis côté serveur : état local réaligné',
-          );
-          void refreshPremium();
+          // webhook RevenueCat en retard, achat sandbox — et l'écart serait
+          // durable et invisible : on interroge `is_premium()`, seule autorité
+          // de la RLS, et on aligne l'UI dessus.
+          //
+          // `undefined` (RPC absente, hors ligne) : on ne conclut pas, l'état
+          // local reste inchangé. lastSyncRef reste inchangé : le cycle a des
+          // erreurs, il sera rejoué au prochain déclencheur.
+          const serverPremium = await isServerPremiumActive();
+          if (serverPremium === false) {
+            applyServerPremium(false);
+            setPremiumRefusals((count) => count + 1);
+            console.warn(
+              '[sync] abonnement Premium refusé par le serveur : état local aligné',
+            );
+          } else {
+            console.warn(
+              '[sync] abonnement Premium refusé sans désaccord serveur :',
+              serverPremium,
+            );
+          }
         }
 
         if (result.errors.length > 0) {
@@ -476,6 +497,7 @@ export function useSyncTrigger() {
     isRecovering,
     recoveredCount,
     accountDeleted,
+    premiumRefusals,
   };
 }
 
@@ -501,6 +523,7 @@ export function SyncTrigger({ children }: { children?: ReactNode }) {
     isRecovering,
     recoveredCount,
     accountDeleted,
+    premiumRefusals,
   } = useSyncTrigger();
 
   // Valeur stable tant que rien ne change : sans mémoïsation, chaque rendu de
@@ -519,6 +542,7 @@ export function SyncTrigger({ children }: { children?: ReactNode }) {
       />
       <AccountDeletedDialog isOpen={accountDeleted} />
       <AdoptionDialog prompt={adoptionPrompt} onConfirm={confirmAdoption} />
+      <ServerPremiumRefusedToast count={premiumRefusals} />
       {children}
     </SyncRefreshContext.Provider>
   );

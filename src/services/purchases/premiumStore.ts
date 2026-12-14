@@ -116,6 +116,20 @@ export function resetPremium(): void {
   });
 }
 
+/**
+ * Aligne l'état premium local sur le statut serveur (`is_premium()`), seule
+ * autorité de la RLS.
+ *
+ * L'époque est incrémentée : une lecture SDK commencée avant cet alignement ne
+ * doit pas le réécraser. Le prochain `refreshPremium` pourra rouvrir l'accès si
+ * un achat aboutit — le serveur reste juge du droit.
+ */
+export function applyServerPremium(active: boolean): void {
+  epoch += 1;
+  inFlightRefresh = null;
+  patch({ isPremium: active, isLoading: false });
+}
+
 /** Applique le `customerInfo` de `Purchases.logIn`, sans relecture réseau. */
 export function applyLoginCustomerInfo(info: CustomerInfo): boolean {
   epoch += 1;
